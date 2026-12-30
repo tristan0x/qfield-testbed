@@ -26,7 +26,8 @@ from qfield_testbed.deployment import DeploymentInfo, DeploymentSummary, Testbed
 from qfield_testbed.durations import parse_duration
 from qfield_testbed.envfmt import FORMATS, render
 from qfield_testbed.errors import NotFoundError, UsageError
-from qfield_testbed.spec import DeploymentSpec
+from qfield_testbed.request import PreparedSpec, SpecRequest, prepare_spec, reusable
+from qfield_testbed.words import is_word, parse_words
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -51,31 +52,68 @@ def _seconds(duration: str | None) -> float | None:
     return parse_duration(duration).total_seconds() if duration else None
 
 
-def _parse_overrides(values: list[str]) -> dict[str, str]:
-    overrides: dict[str, str] = {}
-    for item in values:
-        key, sep, value = item.partition("=")
-        if not sep or not key:
-            raise UsageError(f"--set expects key=value, got '{item}'")
-        overrides[key] = value
-    return overrides
+OptionalNameArg = Annotated[
+    str | None,
+    typer.Argument(
+        metavar="[NAME]",
+        help="Deployment name; optional with --file, which may give it",
+        show_default=False,
+    ),
+]
+WordsArg = Annotated[
+    list[str] | None,
+    typer.Argument(
+        metavar="[WORD]...",
+        help="`component=version` (qfieldsync=., qfieldcloud=git:master), `component.option=value` "
+        "(qfieldcloud.tls=true), or `release` / `git`: the source of every other component",
+        show_default=False,
+    ),
+]
+FileOpt = Annotated[
+    Path | None, typer.Option("--file", "-f", help="Deployment spec (YAML) to start from; `-` reads stdin")
+]
+NoDetectOpt = Annotated[
+    bool, typer.Option("--no-detect", help="Do not deploy the checkout in the current directory live")
+]
+
+
+def _request(name: str | None, words: list[str] | None, file: Path | None, *, no_detect: bool) -> SpecRequest:
+    """What the command line asks for; the first positional argument is a word when it cannot be a name."""
+    texts = list(words or [])
+    if name is not None and is_word(name):
+        texts.insert(0, name)
+        name = None
+    parsed = parse_words(texts)
+    if file is None:
+        return SpecRequest(name=name, words=parsed, detect=not no_detect)
+    if str(file) == "-":
+        return SpecRequest(name=name, words=parsed, spec_yaml=typer.get_text_stream("stdin").read())
+    return SpecRequest.of_file(file, name=name, words=parsed)
+
+
+def _prepare(testbed: Testbed, request: SpecRequest) -> PreparedSpec:
+    prepared = prepare_spec(testbed, request)
+    for message in prepared.warnings:  # before the start: one of them says that it will be long
+        warn(message)
+    return prepared
 
 
 @app.command()
 def add(
-    spec_file: Annotated[Path, typer.Argument(help="Deployment spec (YAML); `-` reads stdin", show_default=False)],
+    name: OptionalNameArg = None,
+    words: WordsArg = None,
     *,
-    name: Annotated[str | None, typer.Option("--name", "-n", help="Override the spec's name")] = None,
-    set_: Annotated[
-        list[str], typer.Option("--set", "-s", help="Override a spec value, e.g. qfieldsync.version=release:v4.22.3")
-    ] = [],  # noqa: B006
+    file: FileOpt = None,
     start: Annotated[bool, typer.Option("--start", help="Start the deployment right away")] = False,
     timeout: TimeoutOpt = None,
     ttl: TtlOpt = None,
+    no_detect: NoDetectOpt = False,
 ) -> None:
-    """Register a deployment from a spec and allocate its slot (ports, network, directory)."""
-    spec = _read_spec(spec_file, name, set_)
+    """Register a deployment and allocate its slot (ports, network, directory); `--start` also starts it."""
+    if name == "auto":
+        raise UsageError("`auto` names a deployment after its spec only with `ensure`", hint="give a name")
     testbed = Testbed()
+    spec = _prepare(testbed, _request(name, words, file, no_detect=no_detect)).spec
     deployment = testbed.add(
         spec, agent_session=CALLER.agent_session, ttl=parse_ttl(ttl) if ttl is not None else "default"
     )
@@ -92,40 +130,46 @@ def add(
         emit(deployment.info(), human=lambda: console.print(f"Next: [bold]qft deployment start {spec.name}[/]"))
 
 
-def _read_spec(spec_file: Path, name: str | None, set_: list[str]) -> DeploymentSpec:
-    overrides = _parse_overrides(set_)
-    if name:
-        overrides["name"] = name
-    if str(spec_file) == "-":
-        return DeploymentSpec.from_yaml(typer.get_text_stream("stdin").read(), overrides=overrides)
-    return DeploymentSpec.from_file(spec_file, overrides=overrides)
-
-
 @app.command()
 def ensure(
-    spec_file: Annotated[Path, typer.Argument(help="Deployment spec (YAML); `-` reads stdin", show_default=False)],
+    name: OptionalNameArg = None,
+    words: WordsArg = None,
     *,
-    name: Annotated[
-        str | None, typer.Option("--name", "-n", help="Override the spec's name; `auto` names it after the spec")
-    ] = None,
-    set_: Annotated[list[str], typer.Option("--set", "-s", help="Override a spec value, as for `add`")] = [],  # noqa: B006
+    file: FileOpt = None,
     replace: Annotated[
         bool, typer.Option("--replace", help="Recreate a deployment of that name made from another spec")
     ] = False,
-    timeout: TimeoutOpt = None,
+    timeout: TimeoutOpt = service.ENSURE_TIMEOUT,
     ttl: TtlOpt = None,
-    force: ForceOpt = False,
+    no_detect: NoDetectOpt = False,
+    force: Annotated[
+        bool, typer.Option("--force", help="Replace a deployment another session owns (agent sessions only)")
+    ] = False,
 ) -> None:
-    """Make sure a deployment of this spec exists and is ready: reuse it if it does, create and start it if not."""
-    auto = name == "auto"
-    spec = _read_spec(spec_file, None if auto else name, set_)
-    data, warnings = service.deployment_ensure(
-        spec, auto_name=auto, replace=replace, force=force, timeout=timeout, ttl=ttl
-    )
+    """Make sure a deployment exists and is ready: reuse it if it does, create and start it if not.
+
+    `auto` as the name derives it from the spec: one deployment per spec. A name alone reuses that deployment as it is.
+    """
+    request = _request(name, words, file, no_detect=no_detect)
+    testbed = Testbed()
+    existing = None if replace else reusable(testbed, request)
+    if existing is not None:
+        data, warnings = service.deployment_ensure(existing, timeout=timeout, testbed=testbed)
+    else:
+        prepared = _prepare(testbed, request)
+        data, warnings = service.deployment_ensure(
+            prepared.spec,
+            auto_name=prepared.auto_name,
+            replace=replace,
+            force=force,
+            timeout=timeout,
+            ttl=ttl,
+            testbed=testbed,
+        )
     for message in warnings:
         warn(message)
     verb = "created" if data.created else "started" if data.started else "reused"
-    ok(f"deployment [bold]{data.name}[/] {verb} (spec {data.spec_hash})")
+    ok(f"deployment [bold]{data.name}[/] {verb}" + (f" (spec {data.spec_hash})" if data.spec_hash else ""))
     emit(data, human=lambda: _print_show(data))
 
 
@@ -143,7 +187,7 @@ def list_(
 
 def _print_list(summaries: list[DeploymentSummary]) -> None:
     if not summaries:
-        console.print("No deployment yet. Try: [bold]qft deployment add examples/minimal.yaml --start[/]")
+        console.print("No deployment yet. Try: [bold]qft deployment ensure demo release[/]")
         return
     table = Table(box=None, header_style="bold", pad_edge=False)
     table.add_column("NAME")

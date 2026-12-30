@@ -147,13 +147,13 @@ def spec_file(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def added(testbed: Testbed, spec_file: Path) -> Testbed:
-    assert invoke(["deployment", "add", str(spec_file)]).exit_code == 0
+    assert invoke(["deployment", "add", "-f", str(spec_file)]).exit_code == 0
     return testbed
 
 
 @pytest.mark.usefixtures("fake_components")
 def test_add_registers_and_suggests_start(testbed: Testbed, spec_file: Path) -> None:
-    result = invoke(["deployment", "add", str(spec_file)])
+    result = invoke(["deployment", "add", "-f", str(spec_file)])
     assert result.exit_code == 0, result.output
     assert "deployment demo registered on slot 0 (ports 30000–30099)" in result.output
     assert "Next: qft deployment start demo" in result.output
@@ -163,7 +163,7 @@ def test_add_registers_and_suggests_start(testbed: Testbed, spec_file: Path) -> 
 @pytest.mark.usefixtures("fake_components")
 def test_add_from_stdin_with_overrides_and_start(testbed: Testbed) -> None:
     result = invoke(
-        ["deployment", "add", "-", "--name", "other", "--set", "qfieldcloud.version=release:v26.30", "--start"],
+        ["deployment", "add", "other", "qfieldcloud=release:v26.30", "-f", "-", "--start"],
         stdin=SPEC_WITH_CLOUD,
     )
     assert result.exit_code == 0, result.output
@@ -178,11 +178,11 @@ def test_add_from_stdin_with_overrides_and_start(testbed: Testbed) -> None:
 
 @pytest.mark.usefixtures("fake_components", "testbed")
 @pytest.mark.parametrize("bad", ["novalue", "=value"])
-def test_add_rejects_malformed_set(spec_file: Path, bad: str) -> None:
-    result = invoke(["deployment", "add", str(spec_file), "--set", bad])
+def test_add_rejects_malformed_words(spec_file: Path, bad: str) -> None:
+    result = invoke(["deployment", "add", "demo", bad, "-f", str(spec_file)])
     assert result.exit_code == 1
     assert isinstance(result.exception, TestbedError)
-    assert f"--set expects key=value, got '{bad}'" in str(result.exception)
+    assert f"'{bad}' is not a word of a spec" in str(result.exception)
 
 
 @pytest.mark.usefixtures("fake_components", "testbed")
@@ -501,9 +501,9 @@ def test_agent_deployments_get_the_configured_ttl(testbed: Testbed) -> None:
 
 @pytest.mark.usefixtures("fake_components")
 def test_agent_session_owns_what_it_adds(testbed: Testbed, spec_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert invoke(["--agent-session", "s1", "deployment", "add", str(spec_file), "--ttl", "8h"]).exit_code == 0
+    assert invoke(["--agent-session", "s1", "deployment", "add", "-f", str(spec_file), "--ttl", "8h"]).exit_code == 0
     monkeypatch.setenv("QFT_AGENT_SESSION", "s2")
-    assert invoke(["deployment", "add", str(spec_file), "--name", "other"]).exit_code == 0
+    assert invoke(["deployment", "add", "other", "-f", str(spec_file)]).exit_code == 0
     entries = testbed.registry.load().deployments
     assert (entries["demo"].agent_session, entries["demo"].ttl_s) == ("s1", 8 * 3600)
     assert (entries["other"].agent_session, entries["other"].ttl_s) == ("s2", 24 * 3600)

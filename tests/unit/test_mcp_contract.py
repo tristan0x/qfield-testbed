@@ -89,9 +89,9 @@ async def same(client: Client, cli_args: list[str], tool: str, **arguments: Any)
 
 async def test_deployments(client: Client, tmp_path: Path) -> None:
     spec = str(tmp_path / "demo.yaml")
-    created = cli("deployment", "ensure", spec)
+    created = cli("deployment", "ensure", "-f", spec)
     assert created["data"]["created"] is True
-    reused = await same(client, ["deployment", "ensure", spec], "deployment_ensure", spec_path=spec)
+    reused = await same(client, ["deployment", "ensure", "-f", spec], "deployment_ensure", spec_path=spec)
     assert reused["data"]["created"] is False
     await same(client, ["deployment", "show", "demo"], "deployment_show", name="demo")
     await same(client, ["deployment", "list"], "deployment_list")
@@ -122,7 +122,7 @@ async def test_errors(client: Client, tmp_path: Path) -> None:
 
 
 async def test_another_sessions_deployment_is_refused(client: Client, tmp_path: Path) -> None:
-    human = invoke(["--json", "deployment", "ensure", str(tmp_path / "demo.yaml")])
+    human = invoke(["--json", "deployment", "ensure", "-f", str(tmp_path / "demo.yaml")])
     assert human.exit_code == 0, human.output
     for cli_args, tool, arguments in [
         (["deployment", "stop", "demo"], "deployment_stop", {"name": "demo"}),

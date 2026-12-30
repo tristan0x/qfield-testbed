@@ -37,7 +37,7 @@ missing — and `qft --json doctor` returns the whole matrix.
 ## First deployment
 
 ```sh
-qft deployment add examples/minimal.yaml --start
+qft deployment add -f examples/minimal.yaml --start
 ```
 
 This registers a deployment named `smoke`, allocates a **slot** (a block of 100 host ports and a Docker
@@ -78,7 +78,7 @@ under X11 and not under Wayland, or the reverse. opengisch/qfieldsync#753 (a fol
 reproduces under X11. When such a bug does not reproduce, try the other platform before concluding:
 
 ```sh
-qft deployment add spec.yaml --name repro-x11 --set qgis.platform=xcb --start
+qft deployment ensure repro-x11 -f spec.yaml qgis.platform=xcb
 ```
 
 `qft deployment launch repro-x11 qgis` prints the platform in use.
@@ -109,7 +109,7 @@ proposes a deployment that runs that checkout live and the rest from releases:
 ```sh
 cd ~/src/qfieldsync-fix-806
 qft spec suggest                       # the YAML, with why each choice was made as comments
-qft spec suggest --need android --output spec.yaml && qft deployment ensure spec.yaml
+qft spec suggest --need android --output spec.yaml && qft deployment ensure -f spec.yaml
 ```
 
 | Checkout | Proposed |
@@ -133,8 +133,8 @@ and starts it the first time, reuses it afterwards (starting it if it was stoppe
 every run.
 
 ```sh
-qft --json deployment ensure examples/minimal.yaml --timeout 15m   # data.created tells which case it was
-qft deployment ensure examples/minimal.yaml --name auto            # named after the spec: one deployment per spec
+qft --json deployment ensure -f examples/minimal.yaml                # data.created tells which case it was
+qft deployment ensure auto -f examples/minimal.yaml                   # named after the spec: one deployment per spec
 ```
 
 Two specs are the same deployment when every option matches and their `git:`/`artifact:` refs point to the same

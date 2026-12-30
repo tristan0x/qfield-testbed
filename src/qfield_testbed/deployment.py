@@ -139,16 +139,13 @@ class Testbed:
         if auto_name:
             spec = spec.model_copy(update={"name": f"{spec.name[:13].rstrip('-')}-{digest[:6]}"})
         name = spec.name
-        locks = self.paths.home / "locks"
-        locks.mkdir(parents=True, exist_ok=True)
-        # concurrent `ensure` of one name: the second waits for the first, then reuses what it made
-        with FileLock(locks / f"{name}.lock", timeout=ENSURE_LOCK_TIMEOUT_S):
+        with self._ensuring(name):
             entry = self.registry.load().deployments.get(name)
             if entry is not None and entry.spec_hash != digest:
                 if not replace:
                     raise AlreadyExistsError(
                         f"deployment '{name}' exists with another spec",
-                        hint="pass --replace to recreate it, or --name auto to keep both",
+                        hint="pass --replace to recreate it, or another name to keep both (`auto` names it after its spec)",
                         details={
                             "existing_hash": entry.spec_hash,
                             "requested_hash": digest,
@@ -158,24 +155,40 @@ class Testbed:
                 self.authorize(name, "replace", force=force)
                 self.deployment(name).remove()
                 entry = None
-            warnings: list[str] = []
-            if entry is None:
-                deployment = self.add(spec, agent_session=CALLER.agent_session, ttl=ttl)
-                self.registry.set_spec_hash(name, digest)
-                (deployment.directory / IDENTITY_FILE).write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
-                deployment.state.host_qgis = _host_qgis(self, spec)
-                deployment.save()
-            else:
-                deployment = self.deployment(name, touch=True)
-                current = _host_qgis(self, spec)
-                if deployment.state.host_qgis and current and current != deployment.state.host_qgis:
-                    warnings.append(
-                        f"the host QGIS changed since '{name}' was created ({deployment.state.host_qgis} → {current})"
-                    )
-            started = deployment.state.status is not Status.RUNNING
-            if started:
-                deployment.start(timeout=timeout)
-            return EnsureResult(deployment.info(), entry is None, started, digest, warnings)
+            if entry is not None:
+                return self._reuse(name, timeout)
+            deployment = self.add(spec, agent_session=CALLER.agent_session, ttl=ttl)
+            self.registry.set_spec_hash(name, digest)
+            (deployment.directory / IDENTITY_FILE).write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
+            deployment.state.host_qgis = _host_qgis(self, spec)
+            deployment.save()
+            deployment.start(timeout=timeout)
+            return EnsureResult(deployment.info(), created=True, started=True, spec_hash=digest, warnings=[])
+
+    def reuse(self, name: str, *, timeout: float | None = None) -> EnsureResult:
+        """Make sure the existing deployment ``name`` is ready, whatever its spec."""
+        with self._ensuring(name):
+            return self._reuse(name, timeout)
+
+    @contextmanager
+    def _ensuring(self, name: str) -> Iterator[None]:
+        """Concurrent `ensure` of one name: the second waits for the first, then reuses what it made."""
+        locks = self.paths.home / "locks"
+        locks.mkdir(parents=True, exist_ok=True)
+        with FileLock(locks / f"{name}.lock", timeout=ENSURE_LOCK_TIMEOUT_S):
+            yield
+
+    def _reuse(self, name: str, timeout: float | None) -> EnsureResult:
+        deployment = self.deployment(name, touch=True)
+        warnings: list[str] = []
+        created_with, current = deployment.state.host_qgis, _host_qgis(self, deployment.spec)
+        if created_with and current and current != created_with:
+            warnings.append(f"the host QGIS changed since '{name}' was created ({created_with} → {current})")
+        started = deployment.state.status is not Status.RUNNING
+        if started:
+            deployment.start(timeout=timeout)
+        digest = self.registry.load().deployments[name].spec_hash
+        return EnsureResult(deployment.info(), created=False, started=started, spec_hash=digest, warnings=warnings)
 
     def _identity(self, name: str) -> dict[str, Any]:
         file = self.paths.deployment_dir(name) / IDENTITY_FILE
@@ -260,7 +273,7 @@ class EnsureResult:
     info: DeploymentInfo
     created: bool
     started: bool
-    spec_hash: str
+    spec_hash: str | None  # None: reused by its name, and created by `add`
     warnings: list[str]
 
 

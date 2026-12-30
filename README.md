@@ -26,7 +26,7 @@ or QFieldSync release, or a QField commit or pull request through the build its 
 ```sh
 uv tool install git+https://github.com/tristan0x/qfield-testbed@v0.2.0  # or: uv sync && uv run qft …
 qft doctor                                                           # what this host can run
-qft deployment add examples/minimal.yaml --start                     # QFieldCloud v26.28 + host QGIS + QFieldSync v4.23.1
+qft deployment add -f examples/minimal.yaml --start                  # QFieldCloud v26.28 + host QGIS + QFieldSync v4.23.1
 qft deployment show smoke                                            # URLs, ports, test account
 qft deployment launch smoke qgis                                     # QGIS with the deployment's profile, logged in
 qft deployment remove smoke
@@ -81,8 +81,8 @@ deployment as `QFT_*` environment variables, or `manual: true` to be prompted af
 | `qft doctor [--require KEY]` | Check Docker, KVM, `gh`, QGIS, display, `xvfb-run`, iOS hosts, free disk; tell which components and version sources this host can run |
 | `qft docs [TOPIC]`, `qft spec schema` | The documentation and the spec JSON Schema of the installed version |
 | `qft spec example [--minimal]`, `qft spec validate FILE`, `qft spec suggest [--need …]` | Help writing specs; propose one for the checkout you are in |
-| `qft deployment add SPEC [--name N] [--set k=v] [--start]` | Register a deployment and allocate its slot |
-| `qft deployment ensure SPEC [--name auto] [--replace]` | Create-or-reuse a ready deployment of a spec (scripts, agents) |
+| `qft deployment add NAME [WORD…] [-f SPEC] [--start]` | Register a deployment and allocate its slot |
+| `qft deployment ensure NAME [WORD…] [-f SPEC] [--replace]` | Create or reuse a ready deployment |
 | `qft deployment list \| show \| start \| stop \| restart \| remove \| logs NAME` | Lifecycle |
 | `qft deployment launch NAME qgis\|android\|ios\|qfield-desktop` | Open an interactive client |
 | `qft deployment run NAME [--timeout T] -- CMD`, `qft deployment env NAME [--format F]` | Use the deployment from scripts ([`QFT_*` variables](docs/environment.md)) |

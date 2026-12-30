@@ -90,10 +90,12 @@ def test_concurrent_ensures_converge(testbed: Testbed) -> None:
 def test_ensure_command(testbed: Testbed, tmp_path: Path) -> None:
     spec_file = tmp_path / "demo.yaml"
     spec_file.write_text(SPEC)
-    first = json.loads(invoke(["--json", "deployment", "ensure", str(spec_file), "--timeout", "10m"]).stdout)["data"]
+    first = json.loads(invoke(["--json", "deployment", "ensure", "-f", str(spec_file), "--timeout", "10m"]).stdout)[
+        "data"
+    ]
     assert (first["name"], first["created"], first["status"]) == ("demo", True, "running")
-    again = invoke(["deployment", "ensure", "-"], stdin=SPEC)
+    again = invoke(["deployment", "ensure", "-f", "-"], stdin=SPEC)
     assert "deployment demo reused" in again.output
-    changed = invoke(["deployment", "ensure", "-", "--set", "qfieldcloud.worker_replicas=2"], stdin=SPEC)
+    changed = invoke(["deployment", "ensure", "qfieldcloud.worker_replicas=2", "-f", "-"], stdin=SPEC)
     assert isinstance(changed.exception, AlreadyExistsError)
     assert testbed.registry.load().deployments["demo"].spec_hash == first["spec_hash"]

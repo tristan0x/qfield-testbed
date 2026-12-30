@@ -100,5 +100,5 @@ qfield-desktop:
 
 ## Overrides
 
-`qft deployment add SPEC --set qfieldsync.version=release:v4.22.3 --set qfieldcloud.tls=true --name other`
+`qft deployment ensure other -f SPEC qfieldsync=release:v4.22.3 qfieldcloud.tls=true`
 changes values before validation; values are parsed as YAML scalars.

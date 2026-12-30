@@ -28,10 +28,13 @@ class Detection:
     evidence: list[str] = field(default_factory=list)
 
 
-def detect(runner: Runner, path: Path) -> Detection:
+def detect(runner: Runner, path: Path, *, checkout_only: bool = False) -> Detection:
+    """The project of ``path``; with ``checkout_only``, a folder outside a Git checkout is not even read."""
     path = path.expanduser().resolve()
     top = runner.run(["git", "-C", str(path), "rev-parse", "--show-toplevel"], check=False)
     root = Path(top.stdout.strip()) if top.returncode == 0 and top.stdout.strip() else path
+    if checkout_only and not (root / ".git").exists():
+        return Detection("unknown", root)
     remote = _remote(runner, root)
     evidence: list[str] = []
     by_remote: Project | None = None
@@ -84,11 +87,11 @@ def _squashed(name: str | None) -> str:
 
 
 def _plugin_name(metadata: Path) -> str | None:
-    if not metadata.is_file():
-        return None
     parser = configparser.ConfigParser(interpolation=None, strict=False)
     try:
+        if not metadata.is_file():
+            return None
         parser.read_string(metadata.read_text(errors="replace"))
-    except configparser.Error:
+    except (configparser.Error, OSError):  # OSError: a directory we may not read, a database volume for instance
         return None
     return parser.get("general", "name", fallback=None) if parser.has_section("general") else None

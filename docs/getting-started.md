@@ -81,11 +81,12 @@ After the name come **words**, in any order:
 |---|---|
 | `qfieldsync=.` | the version of a component: a path, `release`, `git`, `release:v4.23.1`, `git:my-branch`… |
 | `qfieldcloud.worker_replicas=2` | an option of a component ([all of them](spec.md#components)) |
-| `release` or `git` | the *default source*: the version of every component that no other word sets |
+| `release` or `git` | the *default source*: the version of every component that no other word sets, QGIS excepted; with no other component, QFieldCloud, QGIS and QFieldSync |
 
 qft recognizes the checkout in the current directory and deploys it live, without a word for it: in a QFieldSync
 checkout, `qft deployment ensure fix qfieldcloud=git` runs your code against the default branch of QFieldCloud. A
-default source replaces the checkout, and qft says so. `--no-detect` ignores the checkout.
+default source replaces the checkout, and qft says so. The checkout of another QGIS plugin has no other source: it
+stays live, and qft says so too. `--no-detect` ignores the checkout.
 
 Several deployments can run at once, each in its own slot. Deploy the default branch next to your change to compare:
 

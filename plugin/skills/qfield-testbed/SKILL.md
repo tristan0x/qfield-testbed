@@ -49,8 +49,8 @@ shell, either works; the CLI's `deployment run` has no MCP counterpart unless th
    - `component.option=value`: `qfieldcloud.tls=true`. `qft docs spec` lists them.
 
    Only the words `release` or `git` *alone* replace the checkout too: use them when its code must not run
-   (`ensure ref git`). The first start pulls images and can take several minutes, 20 at most before it fails
-   (`--timeout`). `ALREADY_EXISTS` means the name holds another spec: read `error.details.diff`, then take another
+   (`ensure ref git`). The checkout of another QGIS plugin stays live even then: add `--no-detect`. The first start
+   pulls images and can take several minutes, 20 at most before it fails (`--timeout`). `ALREADY_EXISTS` means the name holds another spec: read `error.details.diff`, then take another
    name or, if it is yours, `--replace`.
 5. **Spec file** — only when the user wants one, or for lists such as `qgis.plugins`: `qft --json spec suggest --path .
    --output FILE` proposes it without starting anything (read `data.rationale` and `data.notes`; `--need` adds

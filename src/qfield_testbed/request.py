@@ -60,12 +60,19 @@ def prepare_spec(testbed: Testbed, request: SpecRequest) -> PreparedSpec:
     else:
         _check_name(request.name)
         if request.detect:
-            found = detect(testbed.runner, Path.cwd())
             # only a checkout is deployed unasked, not any folder that happens to hold a plugin
-            detection = found if found.project != "unknown" and (found.root / ".git").exists() else None
+            found = detect(testbed.runner, Path.cwd(), checkout_only=True)
+            detection = found if found.project != "unknown" else None
     draft = compose(testbed, base=base, words=request.words, detection=detection)
     components = [name for name in COMPONENT_NAMES if name in draft.spec]
     if base is None and not components:
+        if request.name in testbed.registry.names():  # a name alone reuses it: here it is to be replaced
+            raise UsageError(
+                f"nothing to replace '{request.name}' with: no component given, no checkout detected here",
+                hint=f"say what to deploy, e.g. `qft deployment ensure {request.name} qfieldsync=git --replace`, "
+                "or give a spec file with `-f`",
+                docs="getting-started",
+            )
         existing = ", ".join(testbed.registry.names()) or "none"
         raise UsageError(
             f"nothing to deploy as '{request.name}': no such deployment, no component given, no checkout detected here",

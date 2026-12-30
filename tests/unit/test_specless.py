@@ -14,7 +14,7 @@ from qfield_testbed.errors import AlreadyExistsError, DeploymentExistsError, Spe
 from qfield_testbed.request import SpecRequest, prepare_spec
 from qfield_testbed.runtimes.shell import FakeRunner
 from qfield_testbed.state import Status
-from qfield_testbed.words import Words
+from qfield_testbed.words import Words, parse_words
 from tests.unit.test_cli_deployment import CliQgis, fake_components, invoke, isolate  # noqa: F401
 from tests.unit.test_symbolic import has_head, has_releases
 
@@ -85,7 +85,37 @@ def test_nothing_to_deploy(testbed: Testbed) -> None:
     assert "ensure fix qfieldsync=git" in (refused.hint or "")
     assert "old" in (refused.hint or "")
     # --replace needs to know what to deploy instead
-    assert isinstance(invoke(["deployment", "ensure", "old", "--replace"]).exception, UsageError)
+    replaced = invoke(["deployment", "ensure", "old", "--replace"]).exception
+    assert isinstance(replaced, UsageError)
+    assert "nothing to replace 'old' with" in str(replaced)
+
+
+@pytest.mark.usefixtures("testbed")
+def test_a_default_source_with_another_qgis() -> None:
+    prepared = prepare_spec(Testbed(), SpecRequest(name="rel", words=parse_words(["release", "qgis=docker:ltr"])))
+    versions = {name: str(component.version) for name, component in prepared.spec.components().items()}
+    assert versions == {"qfieldcloud": "release", "qgis": "docker:ltr", "qfieldsync": "release"}
+    file = SpecRequest(words=parse_words(["release"]), spec_yaml="name: a\nqgis: {version: host}\n")
+    assert "applies to nothing" in prepare_spec(Testbed(), file).warnings[0]
+
+
+@pytest.mark.usefixtures("testbed")
+def test_directories_that_cannot_be_read(monkeypatch: pytest.MonkeyPatch, plugin_checkout: Path) -> None:
+    """Before Python 3.14, `is_file` raises in a directory of another user, such as a database volume."""
+    is_file = Path.is_file
+
+    def refuse(self: Path, **options: bool) -> bool:
+        if self.parent.name == "a-volume":
+            raise PermissionError(self)
+        return is_file(self, **options)
+
+    monkeypatch.setattr(Path, "is_file", refuse)
+    (plugin_checkout / "a-volume").mkdir()
+    (plugin_checkout / "metadata.txt").rename(plugin_checkout / "a-volume" / "metadata.txt")
+    assert _ensure("one", "qgis=host")["created"]
+    (plugin_checkout / ".git").rename(plugin_checkout / "git")
+    monkeypatch.setattr(Path, "iterdir", refuse)  # outside a checkout nothing is even listed
+    assert prepare_spec(Testbed(), SpecRequest(name="two", words=parse_words(["qgis=host"]))).spec.qgis
 
 
 @pytest.mark.parametrize(

@@ -284,6 +284,9 @@ def test_a_plugin_checkout_keeps_its_plugin(testbed: Testbed, tmp_path: Path, ho
     root = _checkout(tmp_path, "qgis-plugin", "https://github.com/opengisch/qgis-swiss-locator")
     plugins = [{"path": str(root / "swiss_locator")}]
     assert _compose(testbed, "release", root=root) == {"qgis": {"version": "host", "plugins": plugins}}
+    draft = compose(testbed, words=parse_words(["release"]), detection=detect(testbed.runner, root))
+    assert "stays live" in draft.notes[0]
+    assert "--no-detect" in draft.notes[0]
     host_qgis["qgis:host"] = host_qgis["qgis:docker"] = Capability(False, ["qgis"], [])
     # a word names the QGIS: this host is not asked for one
     assert _compose(testbed, "qgis=docker:ltr", root=root) == {"qgis": {"plugins": plugins, "version": "docker:ltr"}}

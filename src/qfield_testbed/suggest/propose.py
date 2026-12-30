@@ -26,7 +26,7 @@ from qfield_testbed.words import Words
 
 NEEDS = ("android", "sync", "worker", "tls", "desktop", "master", "release")
 STANDARD = ("qfieldcloud", "qgis", "qfieldsync")
-"""What a default source alone deploys, when no checkout is detected."""
+"""What a default source deploys when no checkout is detected and no other word names a component but QGIS."""
 
 
 @dataclass
@@ -60,6 +60,7 @@ class _Builder:
     ) -> None:
         self.testbed, self.words, self.detection = testbed, words or Words(), detection
         self._matrix = matrix
+        self.has_base = base is not None
         self.spec: dict[str, Any] = {}
         for key, value in copy.deepcopy(base or {}).items():
             name = key.replace("_", "-")
@@ -129,6 +130,11 @@ class _Builder:
                 self.add("qgis")
                 self.spec["qgis"]["plugins"] = [{"path": str(detection.plugin_dir or detection.root)}]
                 self.rationale.append("this plugin installed from its folder into the isolated QGIS profile")
+                if self.words.default_source:
+                    self.notes.append(
+                        f"the plugin of this checkout stays live: `{self.words.default_source}` does not apply to it "
+                        "(`--no-detect` leaves it out)"
+                    )
             case _:
                 pass
 
@@ -161,7 +167,8 @@ class _Builder:
     def complete(self) -> None:
         """Add the implied components, then give each component without a version its own."""
         default = self.words.default_source
-        if default and not any(name in self.spec for name in COMPONENT_NAMES):
+        standalone = self.detection is None and not self.has_base
+        if default and standalone and not any(name in self.spec for name in COMPONENT_NAMES if name != "qgis"):
             self.add(*STANDARD)
         if "qfieldsync" in self.spec:
             self.add("qgis")
@@ -176,6 +183,8 @@ class _Builder:
                     self.spec[name] = {"version": self._qgis(), **component}
             elif name not in self.words.components and (default or (name in self.added and "version" not in component)):
                 component["version"] = default or "release"
+        if default and self.has_base and set(self.spec) & set(COMPONENT_NAMES) == {"qgis"}:
+            self.notes.append(f"`{default}` applies to nothing: the spec has no component but qgis")
         ordered = {name: self.spec.pop(name) for name in COMPONENT_NAMES if name in self.spec}
         self.spec.update(ordered)
 

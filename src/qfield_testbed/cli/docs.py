@@ -8,6 +8,7 @@ from typing import Annotated
 import typer
 from rich.markdown import Markdown
 
+from qfield_testbed.cli import _complete
 from qfield_testbed.cli._console import console, emit
 from qfield_testbed.cli._examples import examples
 from qfield_testbed.docs import Topic, read, topics
@@ -17,7 +18,10 @@ EXAMPLES = examples(("the topics", "qft docs --list"), ("one of them", "qft docs
 
 def docs(
     topic: Annotated[
-        str | None, typer.Argument(help="Topic, e.g. spec, glossary, components/qgis", show_default=False)
+        str | None,
+        typer.Argument(
+            help="Topic, e.g. spec, glossary, components/qgis", show_default=False, autocompletion=_complete.topics
+        ),
     ] = None,
     list_: Annotated[bool, typer.Option("--list", "-l", help="List the topics")] = False,
 ) -> None:

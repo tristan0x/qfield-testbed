@@ -176,7 +176,25 @@ def run_checks(testbed: Testbed) -> list[Check]:
             f"free at least {BUILD_DISK_GIB} GiB (`qft cache prune --docker-build-cache`)",
         )
     )
+    checks.extend(_completion_check())
     return checks
+
+
+COMPLETION_FILES = {
+    "bash": ".bash_completions/qft.sh",
+    "zsh": ".zfunc/_qft",
+    "fish": ".config/fish/completions/qft.fish",
+}
+"""Where `qft --install-completion` writes, per shell."""
+
+
+def _completion_check() -> list[Check]:
+    shell = Path(os.environ.get("SHELL", "")).name
+    if shell not in COMPLETION_FILES:
+        return []
+    installed = (Path.home() / COMPLETION_FILES[shell]).is_file()
+    detail = f"{shell}, installed" if installed else f"{shell}, not installed (`qft --install-completion`)"
+    return [Check("shell completion", installed, detail, (), "run `qft --install-completion` in your shell")]
 
 
 def _ios_checks(testbed: Testbed) -> list[Check]:

@@ -24,8 +24,8 @@ from qfield_testbed.spec import (
 
 log = logging.getLogger(__name__)
 
-_SEMVER_TAG = r"v\d+\.\d+\.\d+"
-RELEASE_TAGS = {"qfieldcloud": r"v\d+\.\d+", "qfieldsync": _SEMVER_TAG}
+SEMVER_TAG = r"v\d+\.\d+\.\d+"
+RELEASE_TAGS = {"qfieldcloud": r"v\d+\.\d+", "qfieldsync": SEMVER_TAG}
 """Stable release tags per component; the QField apps follow QField's, `vX.Y.Z`."""
 
 
@@ -45,7 +45,7 @@ def latest_release(runner: Runner, component: str, url: str) -> str | None:
     """Newest stable tag of ``url``, or None when there is none or the repository is not reachable."""
     result = runner.run(["git", "ls-remote", "--tags", "--refs", url], check=False, timeout=60)
     tags = [line.split("refs/tags/", 1)[1] for line in result.stdout.splitlines() if "refs/tags/" in line]
-    stable = [tag for tag in tags if re.fullmatch(RELEASE_TAGS.get(component, _SEMVER_TAG), tag)]
+    stable = [tag for tag in tags if re.fullmatch(RELEASE_TAGS.get(component, SEMVER_TAG), tag)]
     return max(stable, key=lambda tag: tuple(int(n) for n in re.findall(r"\d+", tag))) if stable else None
 
 

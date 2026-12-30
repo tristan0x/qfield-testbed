@@ -11,6 +11,7 @@ from rich.table import Table
 
 from qfield_testbed import service
 from qfield_testbed.caller import CALLER
+from qfield_testbed.cli import _complete
 from qfield_testbed.cli._console import (
     OUTPUT,
     confirm,
@@ -32,11 +33,19 @@ from qfield_testbed.words import is_word, parse_words
 
 app = typer.Typer(no_args_is_help=True)
 
-NameArg = Annotated[str, typer.Argument(help="Deployment name", show_default=False)]
-ComponentOpt = Annotated[str | None, typer.Option("--component", "-c", help="Act on a single component")]
+NameArg = Annotated[
+    str, typer.Argument(help="Deployment name", show_default=False, autocompletion=_complete.deployment_names)
+]
+ComponentOpt = Annotated[
+    str | None, typer.Option("--component", "-c", help="Act on a single component", autocompletion=_complete.components)
+]
 TimeoutOpt = Annotated[
     str | None,
-    typer.Option("--timeout", help="Fail (exit 6) unless every component is ready within e.g. 10m, 90s"),
+    typer.Option(
+        "--timeout",
+        help="Fail (exit 6) unless every component is ready within e.g. 10m, 90s",
+        autocompletion=_complete.timeouts,
+    ),
 ]
 
 
@@ -45,7 +54,11 @@ ForceOpt = Annotated[
 ]
 TtlOpt = Annotated[
     str | None,
-    typer.Option("--ttl", help="Removable by `qft gc` this long after its last use, e.g. 8h, 3d, or none"),
+    typer.Option(
+        "--ttl",
+        help="Removable by `qft gc` this long after its last use, e.g. 8h, 3d, or none",
+        autocompletion=_complete.ttls,
+    ),
 ]
 
 
@@ -58,6 +71,7 @@ OptionalNameArg = Annotated[
     typer.Argument(
         metavar="[NAME]",
         help="Deployment name; optional with --file, which may give it",
+        autocompletion=_complete.new_or_existing_names,
         show_default=False,
     ),
 ]
@@ -67,6 +81,7 @@ WordsArg = Annotated[
         metavar="[WORD]...",
         help="`component=version` (qfieldsync=., qfieldcloud=git:master), `component.option=value` "
         "(qfieldcloud.tls=true), or `release` / `git`: the source of every other component",
+        autocompletion=_complete.words,
         show_default=False,
     ),
 ]
@@ -303,7 +318,12 @@ def restart(name: NameArg, component: ComponentOpt = None, timeout: TimeoutOpt =
 )
 def keep(
     name: NameArg,
-    ttl: Annotated[str, typer.Option("--ttl", help="New TTL from now, e.g. 8h, 3d, or none to keep it for good")],
+    ttl: Annotated[
+        str,
+        typer.Option(
+            "--ttl", help="New TTL from now, e.g. 8h, 3d, or none to keep it for good", autocompletion=_complete.ttls
+        ),
+    ],
     force: ForceOpt = False,
 ) -> None:
     """Keep a deployment longer: set its TTL, counted from now (`none`: no expiry)."""
@@ -320,7 +340,12 @@ def keep(
     )
 )
 def remove(
-    names: Annotated[list[str], typer.Argument(metavar="NAME...", help="Deployment names", show_default=False)],
+    names: Annotated[
+        list[str],
+        typer.Argument(
+            metavar="NAME...", help="Deployment names", show_default=False, autocompletion=_complete.deployment_names
+        ),
+    ],
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation")] = False,
     force: ForceOpt = False,
 ) -> None:
@@ -379,7 +404,12 @@ def logs(
 )
 def launch(
     name: NameArg,
-    target: Annotated[str, typer.Argument(help="qgis | android | ios | qfield-desktop", show_default=False)],
+    target: Annotated[
+        str,
+        typer.Argument(
+            help="qgis | android | ios | qfield-desktop", show_default=False, autocompletion=_complete.launch_targets
+        ),
+    ],
 ) -> None:
     """Open an interactive client of the deployment (QGIS with its profile, the emulator UI, …)."""
     deployment = Testbed().deployment(name)
@@ -416,7 +446,12 @@ def run(
     ctx: typer.Context,
     name: NameArg,
     timeout: Annotated[
-        str | None, typer.Option("--timeout", help="Kill the command (and its children) after e.g. 90s, 10m")
+        str | None,
+        typer.Option(
+            "--timeout",
+            help="Kill the command (and its children) after e.g. 90s, 10m",
+            autocompletion=_complete.timeouts,
+        ),
     ] = None,
     tail_lines: Annotated[int, typer.Option("--tail-lines", help="Output lines kept in the JSON result")] = 200,
 ) -> None:

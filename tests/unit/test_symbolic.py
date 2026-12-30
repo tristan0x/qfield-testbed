@@ -1,0 +1,132 @@
+"""`release` and `git`: what they mean is settled when a deployment is created, and does not move afterwards."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from qfield_testbed.bisect.scenario import BisectScenario
+from qfield_testbed.bisect.session import BisectSession
+from qfield_testbed.deployment import Testbed
+from qfield_testbed.errors import PrerequisiteMissingError
+from qfield_testbed.identity import normalize, spec_hash
+from qfield_testbed.revisions.symbolic import component_url, default_branch, latest_release, pin
+from qfield_testbed.runtimes.shell import FakeRunner
+from qfield_testbed.spec import DeploymentSpec
+from tests.unit.test_cli_deployment import fake_components, isolate  # noqa: F401
+
+CLOUD = "name: demo\nqfieldcloud: {version: %s}\nqgis: {version: host}\n"
+
+
+def has_releases(runner: FakeRunner, repo: str, tags: str) -> None:
+    """`git ls-remote --tags` of ``repo`` answers ``tags`` from now on."""
+    lines = "".join(f"{'0' * 40}\trefs/tags/{tag}\n" for tag in tags.split())
+    runner.reply_when(lambda a: a[:3] == ("git", "ls-remote", "--tags") and a[-1].endswith(repo), stdout=lines)
+
+
+def has_head(runner: FakeRunner, repo: str, sha: str, branch: str = "master") -> None:
+    runner.reply_when(
+        lambda a: a[:3] == ("git", "ls-remote", "--symref") and a[-2].endswith(repo),
+        stdout=f"ref: refs/heads/{branch}\tHEAD\n{sha}\tHEAD\n",
+    )
+
+
+@pytest.fixture
+def testbed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: FakeRunner) -> Testbed:
+    return isolate(tmp_path, monkeypatch, runner)
+
+
+def _pin(testbed: Testbed, text: str) -> tuple[dict[str, str], dict[str, str]]:
+    spec, requested = pin(testbed.runner, testbed.config.repositories, DeploymentSpec.from_yaml(text))
+    return {name: str(component.version) for name, component in spec.components().items()}, requested
+
+
+def test_latest_release_is_the_newest_stable_tag(runner: FakeRunner) -> None:
+    has_releases(runner, "QFieldCloud", "v26.9 v26.28 v27.0rc1 v26.3")
+    assert latest_release(runner, "qfieldcloud", "https://github.com/opengisch/QFieldCloud") == "v26.28"
+    assert latest_release(runner, "qfieldsync", "https://github.com/opengisch/qfieldsync") is None
+
+
+def test_default_branch(runner: FakeRunner) -> None:
+    has_head(runner, "QFieldCloud", "a" * 40, "main")
+    assert default_branch(runner, "https://github.com/me/QFieldCloud") == ("main", "a" * 40)
+    with pytest.raises(PrerequisiteMissingError, match="default branch"):
+        default_branch(runner, "https://github.com/me/other")
+
+
+def test_pin_every_component(testbed: Testbed, runner: FakeRunner) -> None:
+    has_releases(runner, "QFieldCloud", "v26.28")
+    has_releases(runner, "QField", "v4.4.0")
+    has_head(runner, "me/qfieldsync", "b" * 40)
+    has_head(runner, "opengisch/QField", "c" * 40)
+    versions, requested = _pin(
+        testbed,
+        "name: a\nqfieldsync: {version: git, repo: 'https://github.com/me/qfieldsync'}\n"
+        "qfield-android: {version: git}\nqfield-desktop: {version: release}\n",
+    )
+    assert versions == {
+        "qfieldcloud": "release:v26.28",  # added as a dependency
+        "qgis": "host",
+        "qfieldsync": "git:" + "b" * 40,
+        "qfield-android": "artifact:" + "c" * 40,
+        "qfield-desktop": "release:v4.4.0",
+    }
+    assert requested == {
+        "qfieldcloud": "release",
+        "qfieldsync": "git",
+        "qfield-android": "git",
+        "qfield-desktop": "release",
+    }
+
+
+def test_without_a_release_the_default_branch(testbed: Testbed, runner: FakeRunner) -> None:
+    has_head(runner, "QFieldCloud", "a" * 40)
+    assert _pin(testbed, CLOUD % "release")[0]["qfieldcloud"] == "git:" + "a" * 40
+    with pytest.raises(PrerequisiteMissingError, match="no release"):  # an app is not built instead
+        _pin(testbed, "name: a\nqfieldcloud: {version: git}\nqfield-desktop: {version: release}\n")
+
+
+def test_urls_of_the_apps(testbed: Testbed) -> None:
+    repositories = testbed.config.repositories
+    assert component_url(repositories, "qfield-android", "me/QField") == "https://github.com/me/QField"
+    assert component_url(repositories, "qfield-desktop") == "https://github.com/opengisch/QField"
+
+
+@pytest.mark.usefixtures("fake_components")
+@pytest.mark.parametrize(("version", "before"), [("release", "release:v26.28"), ("git", "git:" + "a" * 40)])
+def test_a_deployment_keeps_what_it_was_created_with(
+    testbed: Testbed, runner: FakeRunner, version: str, before: str
+) -> None:
+    has_releases(runner, "QFieldCloud", "v26.28")
+    has_head(runner, "QFieldCloud", "a" * 40)
+    spec = DeploymentSpec.from_yaml(CLOUD % version)
+    created = testbed.ensure(spec)
+    assert created.created
+    cloud = created.info.components["qfieldcloud"]
+    assert (cloud.requested, cloud.source) == (version, before)
+    assert created.info.components["qgis"].requested is None
+
+    runner.responses.clear()  # a release and a commit later
+    has_releases(runner, "QFieldCloud", "v26.28 v26.29")
+    has_head(runner, "QFieldCloud", "b" * 40)
+    again = testbed.ensure(spec)
+    assert (again.created, again.info.components["qfieldcloud"].source) == (False, before)
+    assert spec_hash(normalize(testbed, spec)) == created.spec_hash
+
+
+@pytest.mark.usefixtures("fake_components")
+def test_a_bisect_session_pins_its_fixed_components(testbed: Testbed, runner: FakeRunner, tmp_path: Path) -> None:
+    has_releases(runner, "QFieldCloud", "v26.28")
+    runner.reply_when(lambda a: "rev-parse" in a, stdout="c" * 40 + "\n")
+    file = tmp_path / "s.yaml"
+    file.write_text(
+        "name: s\nbisect: {component: qfieldsync, good: v1, bad: v2, candidates: [v2]}\ntest: {manual: true}\n"
+        "deployment:\n  qfieldcloud: {version: release, worker_replicas: 2}\n  qfieldsync: {remember_me: false}\n"
+    )
+    session = BisectSession.create(testbed, BisectScenario.from_file(file))
+    fixed = BisectSession(testbed, session.name).state.scenario.deployment.as_mapping()
+    assert fixed["qfieldcloud"]["version"] == {"kind": "release", "tag": "v26.28"}
+    assert fixed["qfieldcloud"]["worker_replicas"] == 2
+    assert fixed["qgis"]["version"] == {"kind": "host"}
+    assert fixed["qfieldsync"] == {"remember_me": False}

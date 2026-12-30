@@ -41,6 +41,7 @@ from qfield_testbed.errors import (
 from qfield_testbed.identity import normalize, spec_diff, spec_hash
 from qfield_testbed.paths import Paths
 from qfield_testbed.ports import BLOCK_SIZE, PortBlock, make_prober
+from qfield_testbed.revisions.symbolic import pin
 from qfield_testbed.runtimes import docker
 from qfield_testbed.runtimes.shell import ProcessResult, Runner, SubprocessRunner, run_process
 from qfield_testbed.spec import DeploymentSpec, HostSource, VersionSource
@@ -80,12 +81,13 @@ class Testbed:
         agent_session: str | None = None,
         ttl: float | Literal["default"] | None = "default",
     ) -> Deployment:
-        """Register a deployment: validate components for this host, allocate a slot, generate credentials.
+        """Register a deployment: pin and check its components, allocate a slot, generate credentials.
 
         ``session`` is the owning bisect session, ``agent_session`` the agent session creating it. ``ttl`` (seconds,
         None for none) defaults to `agent_ttl` from the config for agents and to no expiry otherwise.
         """
         self.paths.ensure()
+        spec, requested = pin(self.runner, self.config.repositories, spec)
         self._check_components(spec)
         prober = make_prober(docker.published_host_ports(self.runner))
         if agent_session and not session:
@@ -106,7 +108,7 @@ class Testbed:
                 password = secrets.token_urlsafe(12)
             state.credentials = Credentials(username=spec.qfieldcloud.test_account.username, password=password)
         for name in spec.components():
-            state.component(name)
+            state.component(name).requested = requested.get(name)
         save_state(self.paths.deployment_dir(spec.name), state)
         log.info(
             "registered deployment '%s' on slot %d (ports %d-%d)",
@@ -350,6 +352,7 @@ class ComponentInfo(BaseModel):
     version: str
     revision: str | None
     source: str  # the spec's `version` (`release:v26.29`, `worktree:…`), whatever the component reports
+    requested: str | None  # `release` or `git` when that is what was asked for, and `source` what it was pinned to
 
 
 class DeploymentInfo(BaseModel):
@@ -525,6 +528,7 @@ class Deployment:
                 raise NotFoundError(f"deployment '{self.name}' has no component '{component_name}'")
             # each component spec narrows `version` to its own sources; the caller passes one valid for this component
             component_spec.version = version  # pyright: ignore[reportAttributeAccessIssue]
+            self.state.component(component_name).requested = None
             (self.directory / "spec.yaml").write_text(self.spec.to_yaml())
             component = self.components(component_name)[0]
             component.stop()
@@ -564,6 +568,7 @@ class Deployment:
                     "revision": str(component_state.revision) if component_state.revision else None,
                     **component_state.summary,
                     "source": source,
+                    "requested": component_state.requested,
                 }
             )
         return DeploymentInfo(

@@ -148,6 +148,15 @@ class BisectScenario(BaseModel):
         except ValidationError as exc:
             raise SpecError(f"scenario '{self.name}' does not form a valid deployment: {exc}") from exc
 
+    def with_fixed(self, spec: DeploymentSpec) -> BisectScenario:
+        """This scenario with the fixed components of ``spec`` (pinned, dependencies included)."""
+        data = spec.model_dump(mode="json", by_alias=True, exclude_none=True)
+        varying = self.bisect.component
+        fixed = {name: data[name] for name in spec.components() if name != varying}
+        if kept := self.deployment.as_mapping().get(varying):
+            fixed[varying] = kept
+        return self.model_copy(update={"deployment": FixedComponents.model_validate(fixed)})
+
     @classmethod
     def from_file(cls, path: Path) -> BisectScenario:
         try:

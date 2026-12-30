@@ -43,6 +43,7 @@ class ComponentState(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     revision: Revision | None = None
+    requested: str | None = Field(default=None, description="The symbolic source it was created from: release or git")
     initialized: bool = False
     status: Status = Status.CREATED
     facts: dict[str, Any] = Field(default_factory=dict, description="Raw facts recorded by the component")

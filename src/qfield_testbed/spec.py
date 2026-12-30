@@ -3,7 +3,8 @@
 A spec is a YAML document validated into :class:`DeploymentSpec`. Version sources accept a shorthand string
 (``release:v26.28``, ``git:master``, ``worktree:/path``, ``artifact:<ref>``, ``build:/path``, ``host``,
 ``docker:3.44``) or the equivalent mapping (``{kind: release, tag: v26.28}``). ``release`` and ``git`` alone are the
-*symbolic* sources: the latest release and the default branch. A path alone (``.``, ``/src/x``, ``~/x``) is the local checkout.
+*symbolic* sources, the latest release and the default branch, pinned when a deployment is created
+(:mod:`qfield_testbed.revisions.symbolic`). A path alone (``.``, ``/src/x``, ``~/x``) is the local checkout.
 """
 
 from __future__ import annotations

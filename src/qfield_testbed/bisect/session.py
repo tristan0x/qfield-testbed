@@ -29,6 +29,7 @@ from qfield_testbed.errors import (
     TestbedError,
 )
 from qfield_testbed.revisions.git import Mirror
+from qfield_testbed.revisions.symbolic import component_url, pin
 from qfield_testbed.spec import VersionSource
 
 log = logging.getLogger(__name__)
@@ -101,12 +102,7 @@ class UnknownSessionError(NotFoundError):
 def repository_url(testbed: Testbed, scenario: BisectScenario) -> str:
     component = scenario.bisect.component
     fixed = scenario.deployment.as_mapping().get(component) or {}
-    if component == "qfieldcloud":
-        return str(fixed.get("repo") or testbed.config.repositories.qfieldcloud)
-    if component == "qfieldsync":
-        return str(fixed.get("repo") or testbed.config.repositories.qfieldsync)
-    slug = str(fixed.get("repo") or testbed.config.repositories.qfield)
-    return slug if slug.startswith("http") else f"https://github.com/{slug}"
+    return component_url(testbed.config.repositories, component, fixed.get("repo"))
 
 
 def resolve_candidates(mirror: Mirror, scenario: BisectScenario) -> list[Candidate]:
@@ -173,6 +169,13 @@ class BisectSession:
         repo_url = repository_url(testbed, scenario)
         mirror = Mirror(testbed.runner, testbed.paths, repo_url)
         candidates = resolve_candidates(mirror, scenario)
+        # `release` and `git` mean the same revision for every candidate, however long the session lasts
+        fixed, _ = pin(
+            testbed.runner,
+            testbed.config.repositories,
+            scenario.deployment_spec(version_for(scenario, candidates[0])),
+        )
+        scenario = scenario.with_fixed(fixed)
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "scenario.yaml").write_text(scenario.to_yaml())
         state = SessionState(name=name, scenario=scenario, repo_url=repo_url, candidates=candidates)

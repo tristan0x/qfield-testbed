@@ -250,11 +250,12 @@ def deployment_ensure(
     force: bool = False,
     timeout: str | None = ENSURE_TIMEOUT,
     ttl: str | None = None,
+    on_warning: Callable[[str], None] | None = None,
     testbed: Testbed | None = None,
 ) -> tuple[EnsureData, list[str]]:
     """The deployment of ``spec``, created and started or reused, and the warnings to show.
 
-    ``spec`` may be the name of an existing deployment: it is reused as it is, whatever it was made from.
+    ``on_warning`` hears some of them before the start. ``spec`` may be the name of an existing deployment: it is reused as it is, whatever it was made from.
     """
     testbed = _testbed(testbed)
     if isinstance(spec, str):
@@ -267,6 +268,7 @@ def deployment_ensure(
             force=force,
             timeout=seconds(timeout),
             ttl=parse_ttl(ttl) if ttl is not None else "default",
+            on_warning=on_warning,
         )
     data = EnsureData(**dict(result.info), created=result.created, started=result.started, spec_hash=result.spec_hash)
     return data, result.warnings

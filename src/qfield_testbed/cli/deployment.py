@@ -193,6 +193,12 @@ def ensure(
     """
     request = _request(name, words, file, no_detect=no_detect)
     testbed = Testbed()
+    said: list[str] = []
+
+    def say(message: str) -> None:
+        said.append(message)
+        warn(message)
+
     existing = None if replace else reusable(testbed, request)
     if existing is not None:
         data, warnings = service.deployment_ensure(existing, timeout=timeout, testbed=testbed)
@@ -205,10 +211,12 @@ def ensure(
             force=force,
             timeout=timeout,
             ttl=ttl,
+            on_warning=say,
             testbed=testbed,
         )
     for message in warnings:
-        warn(message)
+        if message not in said:
+            warn(message)
     verb = "created" if data.created else "started" if data.started else "reused"
     ok(f"deployment [bold]{data.name}[/] {verb}" + (f" (spec {data.spec_hash})" if data.spec_hash else ""))
     emit(data, human=lambda: _print_show(data))

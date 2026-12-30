@@ -62,6 +62,7 @@ or `COMPONENT_FAILED` (exit 7), and `error.details` says where:
 | `step` | `resolve`, `materialize`, `render`, `start`, `health` or `wire` |
 | `elapsed_s` | seconds since the start began |
 | `log_tail` | the component's last log lines, when it has logs |
+| `warnings` | what `ensure` warned of before the start, `release` taken from the default branch for instance; also in the `warnings` of the envelope |
 | `probe`, `last` | for health timeouts: what was polled and its last answer |
 
 ## Clean-up

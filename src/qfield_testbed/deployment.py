@@ -137,12 +137,14 @@ class Testbed:
         force: bool = False,
         timeout: float | None = None,
         ttl: float | Literal["default"] | None = "default",
+        on_warning: Callable[[str], None] | None = None,
     ) -> EnsureResult:
         """Make sure a deployment of ``spec`` exists and is ready: reuse it when its identity matches, else create it.
 
         A deployment with the same name but another identity is refused with a diff, unless ``replace``: it is then
         created again, and so is one whose `release` or `git` means another revision now.
-        ``auto_name`` names it after its identity, so that equal specs share one deployment.
+        ``auto_name`` names it after its identity, so that equal specs share one deployment. ``on_warning`` hears
+        what the start should not delay (default: the log); the result repeats it.
         """
         identity = normalize(self, spec)
         digest = spec_hash(identity)
@@ -178,7 +180,7 @@ class Testbed:
             deployment.state.host_qgis = _host_qgis(self, spec)
             deployment.save()
             for message in deployment.warnings:  # now: the start can take long, or fail
-                log.warning("%s", message)
+                (on_warning or log.warning)(message)
             try:
                 deployment.start(timeout=timeout)
             except TestbedError as exc:

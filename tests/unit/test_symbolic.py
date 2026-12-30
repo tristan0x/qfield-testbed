@@ -9,6 +9,7 @@ import pytest
 
 from qfield_testbed.bisect.scenario import BisectScenario
 from qfield_testbed.bisect.session import BisectSession
+from qfield_testbed.cli import main
 from qfield_testbed.deployment import Testbed
 from qfield_testbed.errors import ComponentFailureError, PrerequisiteMissingError, UnsupportedComponentError
 from qfield_testbed.identity import normalize, spec_hash
@@ -155,7 +156,11 @@ def test_a_replacement_that_cannot_be_pinned_keeps_the_deployment(testbed: Testb
 
 @pytest.mark.usefixtures("fake_components")
 def test_the_fallback_to_the_default_branch_is_a_warning(
-    testbed: Testbed, runner: FakeRunner, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    testbed: Testbed,
+    runner: FakeRunner,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     has_head(runner, "QFieldCloud", "a" * 40)
     spec = DeploymentSpec.from_yaml(CLOUD % "release")
@@ -163,6 +168,10 @@ def test_the_fallback_to_the_default_branch_is_a_warning(
     assert testbed.ensure(spec).warnings == []
     added = invoke(["--json", "deployment", "add", "other", "qfieldcloud=release"])
     assert "from its default branch" in json.loads(added.stdout)["warnings"][0]
+
+    ensured = invoke(["--json", "deployment", "ensure", "said-once", "qfieldcloud=release"])
+    assert len(json.loads(ensured.stdout)["warnings"]) == 1
+    assert ensured.stderr.count("from its default branch") == 1
 
     def fail(_self: CliQgis) -> None:
         raise ComponentFailureError("no")
@@ -173,6 +182,15 @@ def test_the_fallback_to_the_default_branch_is_a_warning(
         testbed.ensure(spec.model_copy(update={"name": "third"}))
     assert "from its default branch" in failed.value.details["warnings"][0]
     assert "from its default branch" in caplog.text
+    monkeypatch.setattr(
+        "sys.argv", ["qft", "--json", "deployment", "ensure", "fourth", "qfieldcloud=release", "qgis=host"]
+    )
+    capsys.readouterr()
+    with pytest.raises(SystemExit):
+        main()
+    failure = json.loads(capsys.readouterr().out)
+    assert failure["ok"] is False
+    assert "from its default branch" in failure["warnings"][0]
 
 
 @pytest.mark.usefixtures("fake_components")

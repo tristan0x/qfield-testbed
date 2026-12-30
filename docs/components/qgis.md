@@ -17,14 +17,16 @@ QFieldSync and extra plugins are installed and where the QFieldCloud connection 
 Scripts drive QGIS with `--code`, from an SSH session or CI where there is no display:
 
 ```sh
-QT_QPA_PLATFORM=offscreen <deployment>/bin/qgis --nologo --code check.py < /dev/null
+qft deployment run NAME -- qgis --nologo --code ./check.py
 ```
 
-- `docker:<tag>`: works as is; the launcher allocates a TTY only when it has one. The script sees the caller's
+`qgis` is the launcher `<deployment>/bin/qgis`, which also works on its own.
+
+- `docker:<tag>`: without `DISPLAY`, QGIS runs with the Qt platform `offscreen`; the launcher allocates a TTY only when it has one. The script sees the caller's
   `QFT_*` variables (`qft deployment run` sets them) and those listed in `QFT_FORWARD_ENV=FOO,BAR`; other
-  variables stay outside the container. The container sees your home, the testbed home, the cache, the worktrees
-  and the directory of the `--code` script, each at its own path: write outputs there (next to the script, for
-  instance), not to another directory such as `/tmp`, which the container does not share.
+  variables stay outside the container. The container sees your home, the testbed home, the cache, the worktrees,
+  the current directory and the directory of the `--code` script, each at its own path. QGIS starts in the current
+  directory. Write outputs in one of these directories: the container does not share the others, such as `/tmp`.
   QGIS runs behind an init process (`--init`), so killing the launcher (a `timeout`, Ctrl-C) stops it; its
   containers carry the labels `qft.deployment=<name>` and `qft.component=qgis`, and `qft deployment stop|remove`
   remove any that are left.
@@ -39,7 +41,7 @@ the behaviour of dialogs, focus, modality, `showEvent` and native file dialogs:
 
 | `platform` | `host` | `docker:<tag>` |
 |---|---|---|
-| `session` (default) | follows the desktop session (Wayland on recent GNOME and KDE) | `xcb` (the container only reaches X11) |
+| `session` (default) | follows the desktop session (Wayland on recent GNOME and KDE) | `xcb` (the container only reaches X11); `offscreen` without `DISPLAY` |
 | `xcb` | X11, through XWayland on a Wayland desktop | X11 |
 | `wayland` | Wayland | refused |
 | `offscreen` | no window, for scripts | no window, for scripts |

@@ -41,6 +41,10 @@ def test_the_built_in_scenario_example_follows_it() -> None:
         ("release:v26.28", True),
         ("git:master", True),
         ({"kind": "git", "ref": "master"}, True),
+        ("release", True),
+        ("git", True),
+        ("../QFieldCloud", True),
+        ("v26.28", False),
         ("nope:1", False),
         ("release:", False),
         ("host", False),  # host is a QGIS source, not a QFieldCloud one
@@ -56,6 +60,7 @@ def test_qgis_takes_host_or_docker() -> None:
     assert _errors(schema, {"name": "q", "qgis": {"version": "host"}}) == []
     assert _errors(schema, {"name": "q", "qgis": {"version": "docker:3.44"}}) == []
     assert _errors(schema, {"name": "q", "qgis": {"version": "release:3.44"}}) != []
+    assert _errors(schema, {"name": "q", "qgis": {"version": "release"}}) != []
 
 
 def test_spec_schema_command() -> None:

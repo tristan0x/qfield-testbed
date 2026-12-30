@@ -46,7 +46,7 @@ class Qft:
         return result
 
     def add(self, spec: str, *args: str) -> None:
-        self("deployment", "add", self.write(spec), "--start", *args)
+        self("deployment", "add", "-f", self.write(spec), "--start", *args)
 
     def show(self, name: str) -> dict[str, Any]:
         return dict(json.loads(self("deployment", "show", name, "--json").stdout)["data"])

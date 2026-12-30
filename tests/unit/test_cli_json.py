@@ -62,8 +62,8 @@ def test_every_command_answers_in_json(tmp_path: Path, monkeypatch: pytest.Monke
     assert _json("spec", "validate", str(spec_file)) == {"name": "demo", "components": ["qgis"]}
     assert _json("spec", "schema")["schema"]["title"] == "DeploymentSpec"
 
-    added = _json("deployment", "add", str(spec_file))
-    ensured = _json("deployment", "ensure", str(spec_file), "--name", "auto")
+    added = _json("deployment", "add", "-f", str(spec_file))
+    ensured = _json("deployment", "ensure", "auto", "-f", str(spec_file))
     assert (ensured["created"], ensured["status"]) == (True, "running")
     assert _json("deployment", "remove", ensured["name"], "--yes")["removed"] is True
     assert (added["name"], added["status"]) == ("demo", "created")

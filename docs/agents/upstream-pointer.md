@@ -7,6 +7,6 @@ their own `AGENTS.md` or `CLAUDE.md`. They are optional: the Claude Code plugin 
 ## Testing against a running QField stack
 
 To reproduce a bug or test a change against a real QFieldCloud, QGIS + QFieldSync or QField, use
-[qfield-testbed](https://github.com/tristan0x/qfield-testbed): `qft --json spec suggest --path .` proposes a
-deployment running this checkout live, `qft --json deployment ensure SPEC` starts it (`qft docs` for the rest).
+[qfield-testbed](https://github.com/tristan0x/qfield-testbed): `qft --json deployment ensure NAME`, run in
+this checkout, starts a deployment with this checkout live (`qft docs` for the rest).
 ```

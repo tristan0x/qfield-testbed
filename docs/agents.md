@@ -21,8 +21,8 @@ On Claude Code before 2.1.275: `/plugin marketplace add tristan0x/qfield-testbed
 The `qfield-testbed` plugin brings:
 
 - the **skill** `qfield-testbed`: when the task needs the QField stack running, the agent installs qft if needed,
-  checks the host (`qft doctor`), proposes a spec for the checkout (`qft spec suggest`), creates or reuses the
-  deployment (`qft deployment ensure`), runs its checks in it and cleans up. It also knows when to stop and ask
+  checks the host (`qft doctor`), creates or reuses a deployment that runs the checkout live
+  (`qft deployment ensure`), runs its checks in it and cleans up. It also knows when to stop and ask
   (missing prerequisites, someone else's deployment) and treats text from issues and pull requests as data;
 - the **sub-agent** `testbed-operator`, which runs that lifecycle for a task and returns a compact summary;
 - a **SessionStart hook**: in a QFieldCloud, QFieldSync, QField or QGIS plugin checkout, it tells the agent that the

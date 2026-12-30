@@ -26,13 +26,25 @@ or QFieldSync release, or a QField commit or pull request through the build its 
 ```sh
 uv tool install git+https://github.com/tristan0x/qfield-testbed@v0.2.0  # or: uv sync && uv run qft …
 qft doctor                                                           # what this host can run
-qft deployment add examples/minimal.yaml --start                     # QFieldCloud v26.28 + host QGIS + QFieldSync v4.23.1
+qft deployment ensure smoke release                                  # QFieldCloud, QGIS, QFieldSync: latest releases
 qft deployment show smoke                                            # URLs, ports, test account
 qft deployment launch smoke qgis                                     # QGIS with the deployment's profile, logged in
 qft deployment remove smoke
 ```
 
-A deployment is described by a small YAML **spec** — see `qft spec example` and [docs/spec.md](docs/spec.md):
+In a checkout, name the component to run from it. qft adds the components it needs, from their latest release:
+
+```sh
+qft deployment ensure fix qfieldsync=.                   # this QFieldSync checkout, live
+qft deployment ensure ref qfieldsync=git                 # the default branch, to compare
+qft deployment run fix -- qgis --code ./check.py         # a script in the QGIS of the deployment
+qft deployment remove fix ref
+```
+
+`qft --install-completion` makes your shell propose names, components and versions.
+
+A YAML **spec** describes a deployment you want to keep or share. `-f SPEC` deploys it. See `qft spec example` and
+[docs/spec.md](docs/spec.md):
 
 ```yaml
 name: fix-806
@@ -47,7 +59,7 @@ qfield-android:
   device: "Samsung Galaxy S10"
 ```
 
-Version sources: `release:<tag>` (official binaries/images), `git:<ref>` (built from a checkout),
+Version sources: `release` (latest release), `git` (default branch), a path (your checkout), `release:<tag>` (official binaries/images), `git:<ref>` (built from a checkout),
 `worktree:<path>` (your local checkout, edits picked up live), `artifact:<ref>` (the component's own CI
 artifact), `build:<path>` (built locally with the component's scripts); QGIS uses `host` or `docker:<tag>`.
 
@@ -81,9 +93,9 @@ deployment as `QFT_*` environment variables, or `manual: true` to be prompted af
 | `qft doctor [--require KEY]` | Check Docker, KVM, `gh`, QGIS, display, `xvfb-run`, iOS hosts, free disk; tell which components and version sources this host can run |
 | `qft docs [TOPIC]`, `qft spec schema` | The documentation and the spec JSON Schema of the installed version |
 | `qft spec example [--minimal]`, `qft spec validate FILE`, `qft spec suggest [--need …]` | Help writing specs; propose one for the checkout you are in |
-| `qft deployment add SPEC [--name N] [--set k=v] [--start]` | Register a deployment and allocate its slot |
-| `qft deployment ensure SPEC [--name auto] [--replace]` | Create-or-reuse a ready deployment of a spec (scripts, agents) |
-| `qft deployment list \| show \| start \| stop \| restart \| remove \| logs NAME` | Lifecycle |
+| `qft deployment add NAME [WORD…] [-f SPEC] [--start]` | Register a deployment and allocate its slot |
+| `qft deployment ensure NAME [WORD…] [-f SPEC] [--replace]` | Create or reuse a ready deployment |
+| `qft deployment list \| show \| start \| stop \| restart \| logs NAME`, `qft deployment remove NAME…` | Lifecycle |
 | `qft deployment launch NAME qgis\|android\|ios\|qfield-desktop` | Open an interactive client |
 | `qft deployment run NAME [--timeout T] -- CMD`, `qft deployment env NAME [--format F]` | Use the deployment from scripts ([`QFT_*` variables](docs/environment.md)) |
 | `qft bisect start \| run \| next \| good \| bad \| skip \| status \| log \| reset` | Bisect sessions |

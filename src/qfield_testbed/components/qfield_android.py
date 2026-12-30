@@ -20,7 +20,13 @@ from qfield_testbed.errors import MaterializationUnavailableError, NotFoundError
 from qfield_testbed.provision import android_settings
 from qfield_testbed.revisions import Revision
 from qfield_testbed.revisions.git import worktree_head
-from qfield_testbed.revisions.github import artifact_download, owner_repo, release_download, workflow_run_id
+from qfield_testbed.revisions.github import (
+    ANDROID_WORKFLOW,
+    artifact_download,
+    owner_repo,
+    release_download,
+    workflow_run_id,
+)
 from qfield_testbed.runtimes import docker
 from qfield_testbed.spec import ArtifactSource, BuildSource, QFieldAndroidSpec, ReleaseSource
 
@@ -109,10 +115,10 @@ class QFieldAndroid(Component):
             downloaded.replace(apk)
         elif isinstance(source, ArtifactSource):
             assert revision.sha is not None  # noqa: S101
-            run_id = workflow_run_id(self.ctx.runner, self.repo, "android.yml", revision.sha)
+            run_id = workflow_run_id(self.ctx.runner, self.repo, ANDROID_WORKFLOW, revision.sha)
             if run_id is None:
                 raise MaterializationUnavailableError(
-                    f"no successful android.yml run for {revision.label} in {self.repo}; push the ref to a repo "
+                    f"no successful {ANDROID_WORKFLOW} run for {revision.label} in {self.repo}; push the ref to a repo "
                     "whose CI builds it, or use a release"
                 )
             artifact_download(self.ctx.runner, self.repo, run_id, ARTIFACT_PATTERN, target_dir / "artifact")

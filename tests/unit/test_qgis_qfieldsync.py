@@ -230,7 +230,9 @@ def test_qgis_host_launcher_keeps_path_without_virtualenv(tmp_path: Path) -> Non
     assert seen == {"VIRTUAL_ENV": "unset", "PYTHONHOME": "/from/spec", "PATH": "/usr/bin:/bin"}
 
 
-def _run_docker_launcher(tmp_path: Path, args: list[str], env: dict[str, str], platform: str = "session") -> list[str]:
+def _run_docker_launcher(
+    tmp_path: Path, args: list[str], env: dict[str, str], platform: str = "session", cwd: Path | None = None
+) -> list[str]:
     """Run the generated Docker launcher with a fake `docker` that prints the arguments it receives."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(parents=True)
@@ -247,6 +249,7 @@ def _run_docker_launcher(tmp_path: Path, args: list[str], env: dict[str, str], p
     result = subprocess.run(
         [bash, str(launcher), *args],
         env={"PATH": str(bin_dir), "HOME": str(tmp_path), **env},
+        cwd=cwd,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -295,6 +298,27 @@ def test_qgis_docker_launcher_mounts_the_code_script_directory(tmp_path: Path, r
     assert with_code - without == {f"{resolved}:{resolved}"}
 
 
+def test_qgis_docker_launcher_starts_in_the_callers_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home, outside = tmp_path / "home", tmp_path / "out side"
+    (home / "work").mkdir(parents=True)
+    outside.mkdir()
+    (outside / "check.py").write_text("")
+    monkeypatch.setenv("HOME", str(home))
+
+    def launch(run: str, cwd: Path) -> list[str]:
+        return _run_docker_launcher(tmp_path / run, ["--code", "./check.py"], {}, cwd=cwd)
+
+    covered = launch("a", home / "work")
+    assert covered[covered.index("-w") + 1] == str(home / "work")
+    assert not any("work" in volume for volume in _volumes(covered))  # the home is mounted already
+    elsewhere = launch("b", outside)
+    assert elsewhere[elsewhere.index("-w") + 1] == str(outside)
+    assert elsewhere.count(f"{outside}:{outside}") == 1  # docker refuses the same mount twice
+    root = launch("c", Path("/"))
+    assert root[root.index("-w") + 1] == "/"
+    assert "/:/" not in root
+
+
 def test_qgis_docker_launcher_leaves_a_missing_script_to_qgis(tmp_path: Path) -> None:
     missing = str(tmp_path / "missing" / "x.py")
     argv = _run_docker_launcher(tmp_path, ["--code", missing], {})
@@ -327,7 +351,7 @@ def test_qgis_docker_backend(testbed: Testbed, runner_with_qgis: FakeRunner, tmp
     launcher = Path(info["launcher"]).read_text()
     assert "--network host" in launcher
     assert "qft-qgis:ltr" in launcher
-    assert "QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-xcb}" in launcher
+    assert "QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-$PLATFORM}" in launcher
     assert "--profile default" in launcher
     assert f"-v {plugin_src}:{plugin_src}" in launcher  # the plugin folder is visible at the same path
     assert "/tmp/.X11-unix" in launcher
@@ -791,13 +815,34 @@ def test_qgis_host_launcher_platform(tmp_path: Path, case: tuple[str, dict[str, 
 
 @pytest.mark.parametrize(
     "case",
-    [("session", {}, "xcb"), ("offscreen", {}, "offscreen"), ("xcb", {"QT_QPA_PLATFORM": "offscreen"}, "offscreen")],
-    ids=["session-is-x11", "offscreen", "caller-wins"],
+    [
+        ("session", {"DISPLAY": ":0"}, "xcb"),
+        ("session", {}, "offscreen"),
+        ("offscreen", {"DISPLAY": ":0"}, "offscreen"),
+        ("xcb", {"DISPLAY": ":0", "QT_QPA_PLATFORM": "offscreen"}, "offscreen"),
+        ("session", {"QT_QPA_PLATFORM": "vnc"}, "vnc"),
+    ],
+    ids=["session-is-x11", "session-without-display", "offscreen", "caller-wins", "caller-wins-without-display"],
 )
 def test_qgis_docker_launcher_platform(tmp_path: Path, case: tuple[str, dict[str, str], str]) -> None:
     platform, caller_env, expected = case
     argv = _run_docker_launcher(tmp_path, [], caller_env, platform)
     assert f"QT_QPA_PLATFORM={expected}" in _env_flags(argv)
+
+
+@pytest.mark.parametrize(("display", "expected"), [(":1", "PLATFORM=xcb"), ("", "PLATFORM=offscreen")])
+def test_qgis_docker_launcher_takes_the_display_of_the_spec(
+    tmp_path: Path, runner: FakeRunner, display: str, expected: str
+) -> None:
+    """`qgis.env: {DISPLAY: …}` is what the container gets, whatever the caller has."""
+    lines = QgisDockerBackend(runner, "ltr").launcher_lines(tmp_path, {"DISPLAY": display})
+    start = lines.index("PLATFORM=xcb")
+    script = "\n".join(["set -eu", *lines[start : lines.index("fi", start) + 1], "echo PLATFORM=$PLATFORM"])
+    caller = {"DISPLAY": "" if display else ":0"}
+    out = subprocess.run(
+        [shutil.which("bash") or "bash", "-c", script], env=caller, capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == expected
 
 
 @pytest.mark.parametrize(

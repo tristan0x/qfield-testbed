@@ -69,7 +69,7 @@ class ScenarioValidation(BaseModel):
 class EnsureData(DeploymentInfo):
     created: bool
     started: bool
-    spec_hash: str
+    spec_hash: str | None  # None for a deployment created by `add` and reused by its name
 
 
 class DeploymentList(BaseModel):
@@ -79,6 +79,10 @@ class DeploymentList(BaseModel):
 class Removed(BaseModel):
     name: str
     removed: bool
+
+
+class RemovedList(BaseModel):
+    deployments: list[Removed]
 
 
 class Logs(BaseModel):
@@ -234,25 +238,38 @@ def scenario_validate(scenario: BisectScenario) -> ScenarioValidation:
 # --- deployments -----------------------------------------------------------------------------------------------
 
 
+ENSURE_TIMEOUT = "20m"
+"""Default time budget of `ensure`: enough to pull or build the images of a first start."""
+
+
 def deployment_ensure(
-    spec: DeploymentSpec,
+    spec: DeploymentSpec | str,
     *,
     auto_name: bool = False,
     replace: bool = False,
     force: bool = False,
-    timeout: str | None = None,
+    timeout: str | None = ENSURE_TIMEOUT,
     ttl: str | None = None,
+    on_warning: Callable[[str], None] | None = None,
     testbed: Testbed | None = None,
 ) -> tuple[EnsureData, list[str]]:
-    """The deployment of ``spec``, created and started or reused, and the warnings to show."""
-    result = _testbed(testbed).ensure(
-        spec,
-        auto_name=auto_name,
-        replace=replace,
-        force=force,
-        timeout=seconds(timeout),
-        ttl=parse_ttl(ttl) if ttl is not None else "default",
-    )
+    """The deployment of ``spec``, created and started or reused, and the warnings to show.
+
+    ``on_warning`` hears some of them before the start. ``spec`` may be the name of an existing deployment: it is reused as it is, whatever it was made from.
+    """
+    testbed = _testbed(testbed)
+    if isinstance(spec, str):
+        result = testbed.reuse(spec, timeout=seconds(timeout), on_warning=on_warning)
+    else:
+        result = testbed.ensure(
+            spec,
+            auto_name=auto_name,
+            replace=replace,
+            force=force,
+            timeout=seconds(timeout),
+            ttl=parse_ttl(ttl) if ttl is not None else "default",
+            on_warning=on_warning,
+        )
     data = EnsureData(**dict(result.info), created=result.created, started=result.started, spec_hash=result.spec_hash)
     return data, result.warnings
 

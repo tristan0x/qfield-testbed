@@ -8,7 +8,13 @@ import typer
 
 from qfield_testbed import service
 from qfield_testbed.cli._console import confirm, console, emit, ok
+from qfield_testbed.cli._examples import examples
 from qfield_testbed.gc import GcPlan, GcReport
+
+EXAMPLES = examples(
+    ("what would be removed", "qft gc --dry-run"),
+    ("expired deployments only, without a question", "qft gc --expired --yes"),
+)
 
 
 def gc(

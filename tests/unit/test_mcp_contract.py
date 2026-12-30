@@ -89,10 +89,30 @@ async def same(client: Client, cli_args: list[str], tool: str, **arguments: Any)
 
 async def test_deployments(client: Client, tmp_path: Path) -> None:
     spec = str(tmp_path / "demo.yaml")
-    created = cli("deployment", "ensure", spec)
+    created = cli("deployment", "ensure", "-f", spec)
     assert created["data"]["created"] is True
-    reused = await same(client, ["deployment", "ensure", spec], "deployment_ensure", spec_path=spec)
+    reused = await same(client, ["deployment", "ensure", "-f", spec], "deployment_ensure", spec_path=spec)
     assert reused["data"]["created"] is False
+    # without a spec file: the words of the command line are arguments here
+    assert cli("deployment", "ensure", "words", "qgis=host", "qgis.platform=xcb")["data"]["created"] is True
+    by_words = await same(
+        client,
+        ["deployment", "ensure", "words", "qgis=host", "qgis.platform=xcb"],
+        "deployment_ensure",
+        name="words",
+        components={"qgis": "host"},
+        values={"qgis.platform": "xcb"},
+    )
+    assert by_words["data"]["created"] is False
+    await same(client, ["deployment", "ensure", "words"], "deployment_ensure", name="words")
+    changed = await same(
+        client,
+        ["deployment", "ensure", "-f", spec, "qgis.platform=xcb"],
+        "deployment_ensure",
+        spec_path=spec,
+        values={"qgis.platform": "xcb"},
+    )
+    assert changed["error"]["code"] == "ALREADY_EXISTS"
     await same(client, ["deployment", "show", "demo"], "deployment_show", name="demo")
     await same(client, ["deployment", "list"], "deployment_list")
     await same(client, ["deployment", "list", "--owner", "agent"], "deployment_list", owner="agent")
@@ -118,11 +138,19 @@ async def test_errors(client: Client, tmp_path: Path) -> None:
     assert unknown_owner["error"]["code"] == "USAGE"
     missing = await same(client, ["doctor", "--require", "qfield-ios"], "testbed_doctor", require=["qfield-ios"])
     assert missing["error"]["code"] == "PREREQ_MISSING"
+    nothing = await same(
+        client, ["deployment", "ensure", "x", "--no-detect"], "deployment_ensure", name="x", detect=False
+    )
+    assert nothing["error"]["code"] == "USAGE"
+    await same(client, ["deployment", "ensure"], "deployment_ensure")
+    await same(
+        client, ["deployment", "ensure", "x", "qgys=host"], "deployment_ensure", name="x", components={"qgys": "host"}
+    )
     assert (await same(client, ["bisect", "status"], "bisect_status"))["error"]["code"] == "NOT_FOUND"
 
 
 async def test_another_sessions_deployment_is_refused(client: Client, tmp_path: Path) -> None:
-    human = invoke(["--json", "deployment", "ensure", str(tmp_path / "demo.yaml")])
+    human = invoke(["--json", "deployment", "ensure", "-f", str(tmp_path / "demo.yaml")])
     assert human.exit_code == 0, human.output
     for cli_args, tool, arguments in [
         (["deployment", "stop", "demo"], "deployment_stop", {"name": "demo"}),

@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from typing import Any
 
 from qfield_testbed.errors import MaterializationUnavailableError, UsageError
 from qfield_testbed.runtimes.shell import Runner
 
 log = logging.getLogger(__name__)
+
+ANDROID_WORKFLOW = "android.yml"
+"""The workflow of QField that builds its APKs."""
 
 
 def owner_repo(url_or_slug: str) -> str:
@@ -51,26 +55,29 @@ def release_download(runner: Runner, repo: str, tag: str, pattern: str, dest: Pa
     return files[0]
 
 
-def workflow_run_id(runner: Runner, repo: str, workflow: str, sha: str) -> int | None:
-    """Id of the latest successful run of ``workflow`` for ``sha``, or None."""
-    result = runner.run(
-        [
-            "gh",
-            "api",
-            f"repos/{owner_repo(repo)}/actions/workflows/{workflow}/runs",
-            "-f",
-            f"head_sha={sha}",
-            "-f",
-            "status=success",
-            "-f",
-            "per_page=5",
-        ],
-        check=False,
-    )
+def _latest_run(runner: Runner, repo: str, workflow: str, **filters: str) -> dict[str, Any] | None:
+    """The latest successful run of ``workflow`` that matches ``filters``, or None."""
+    query = [arg for key, value in filters.items() for arg in ("-f", f"{key}={value}")]
+    path = f"repos/{owner_repo(repo)}/actions/workflows/{workflow}/runs"
+    # `--method GET`: with parameters, `gh api` sends a POST otherwise
+    cmd = ["gh", "api", "--method", "GET", path, *query, "-f", "status=success", "-f", "per_page=1"]
+    result = runner.run(cmd, check=False)
     if result.returncode != 0:
         return None
     runs = json.loads(result.stdout or "{}").get("workflow_runs", [])
-    return int(runs[0]["id"]) if runs else None
+    return runs[0] if runs else None
+
+
+def workflow_run_id(runner: Runner, repo: str, workflow: str, sha: str) -> int | None:
+    """Id of the latest successful run of ``workflow`` for ``sha``, or None."""
+    run = _latest_run(runner, repo, workflow, head_sha=sha)
+    return int(run["id"]) if run else None
+
+
+def latest_built_sha(runner: Runner, repo: str, workflow: str, branch: str) -> str | None:
+    """The newest commit of ``branch`` that ``workflow`` built, or None; the pull requests of forks do not count."""
+    run = _latest_run(runner, repo, workflow, branch=branch, event="push")
+    return str(run["head_sha"]) if run else None
 
 
 def artifact_download(runner: Runner, repo: str, run_id: int, name_pattern: str, dest: Path) -> Path:

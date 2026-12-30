@@ -5,12 +5,45 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- `qft deployment ensure NAME` and `add NAME` deploy without a spec file: words after the name set versions
+  (`qfieldsync=.`, `qfieldcloud=git:master`), options (`qfieldcloud.tls=true`) and the source of every other
+  component (`release` or `git`). The checkout of the current directory is deployed live; `--no-detect` ignores it
+  (#62).
+- `release` (latest release), `git` (default branch) and a path are versions, in specs too. `release` and `git` are
+  resolved when the deployment is created; `qft deployment show` gives both, and `--replace` takes the new version
+  (#62).
+- A spec gets the components it needs and does not have: `qgis` as `host`, `qfieldcloud` as `release` (#62).
+- `qft deployment ensure NAME` alone reuses that deployment as it is (#62).
+- `qft deployment run NAME -- qgis …` starts the QGIS of the deployment: its launchers come first in `PATH`. The
+  Docker QGIS starts in the current directory (#62).
+- `qft deployment remove` takes several names (#62).
+- The help of every command ends with examples (#62).
+- The shell completion proposes deployments, words, versions, options and documentation topics, with what they mean;
+  `qft doctor` tells when it is not installed (#62).
+- The MCP tool `deployment_ensure` takes `components`, `values`, `default_source` and `detect` (#62).
+
 ### Changed
 
+- **Breaking**: the spec file of `qft deployment add` and `ensure` goes after `-f`, `--name N` becomes the first
+  argument (`auto` included) and `--set k=v` becomes the word `k=v`. `-f` is no longer short for `--force` in
+  `ensure` (#62).
+- **Breaking**: relative paths in a spec file, and in the `deployment:` of a bisect scenario, start from the directory
+  of the file, not from the current directory (#62).
+- **Breaking**: `qft spec suggest --need master` and `--need release` take every component from its default branch or
+  its latest release, the checkout included (#62).
+- **Breaking**: `release`, `git` and `auto` are no longer deployment names (#62).
+- `qft deployment ensure` fails after 20 minutes by default (`--timeout`), and so does the MCP tool, which waited 30
+  (#62).
 - The default branch is `main`: the documentation and changelog links of the package and `llms.txt` point to it.
 
 ### Fixed
 
+- `qfield-android: artifact:<ref>` finds the build of QField's CI: the request to GitHub always failed (#62).
+- A command on a deployment that another command is using fails with `TIMEOUT` and says so, instead of reporting a bug
+  in qft (#62).
+- The Docker QGIS no longer hangs on a host without a display: it runs without a window (#62).
 - A release carries only the wheel and the sdist, not the `.gitignore` that `uv build` leaves in `dist/`.
 
 ## 0.2.0 — 2026-11-04

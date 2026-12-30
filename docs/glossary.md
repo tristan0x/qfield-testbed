@@ -11,6 +11,9 @@ gives the identifier that carries the concept in the code base.
 | **Component** | One product taking part in a deployment: `qfieldcloud`, `qgis`, `qfieldsync`, `qfield-android`, `qfield-ios`, `qfield-desktop`. | `Component`, `components/<name>.py` |
 | **Backend** | The runtime strategy a component uses to run: `compose` (QFieldCloud), `qgis-host`, `qgis-docker`, `android-emulator`, `ios-simulator`, `appimage`. | `backends/<name>.py` |
 | **Version source** | Where a component's code or binary comes from: `release:<tag>`, `git:<ref>`, `worktree:<path>`, `artifact:<ref>`, `build:<path>`; for QGIS, `host` or `docker:<tag>`. | `VersionSource` |
+| **Symbolic source** | A version source that names no version: `release` (the latest release) or `git` (the default branch). qft *pins* it to a version source when it creates the deployment. | `LatestReleaseSource`, `DefaultBranchSource`, `revisions/symbolic.py` |
+| **Word** | An argument after the name in `deployment ensure` and `add`: `component=version`, `component.option=value`, or a default source. | `Words`, `words.py` |
+| **Default source** | The word `release` or `git`: the symbolic source of every component that no other word sets, QGIS excepted. | `Words.default_source` |
 | **Revision** | The resolved, immutable identity of a version source: a commit sha when known, a label, and whether the source is dirty. Content-addresses the cache. | `Revision` |
 | **Materialization** | The cached, revision-keyed result of fetching or building a revision: a checkout, an APK, a plugin folder, a set of image tags. | `Component.materialize()` |
 | **Cache** | The shared store of materializations, `~/.cache/qfield-testbed`, independent of deployments. | `Cache`, CLI noun `cache` |

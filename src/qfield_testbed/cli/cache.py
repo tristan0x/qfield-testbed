@@ -8,13 +8,14 @@ from rich.table import Table
 from qfield_testbed import service
 from qfield_testbed.cache import human_size
 from qfield_testbed.cli._console import console, emit, ok
+from qfield_testbed.cli._examples import examples
 from qfield_testbed.deployment import Testbed
 from qfield_testbed.runtimes import docker
 
 app = typer.Typer(no_args_is_help=True)
 
 
-@app.command("list")
+@app.command("list", epilog=examples(("what takes space, and who uses it", "qft cache list")))
 def list_() -> None:
     """List cached materializations, their size and the deployments using them."""
     data = service.cache_list()
@@ -43,7 +44,15 @@ def _print_entries(data: service.CacheList) -> None:
     console.print(f"\n{len(data.entries)} entries, {human_size(data.total_bytes)} on disk in {data.cache_dir}")
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("what would be removed", "qft cache prune --dry-run"),
+        (
+            "everything unused for a week, Docker build cache included",
+            "qft cache prune --older-than 7d --docker-build-cache",
+        ),
+    )
+)
 def prune(
     older_than: Annotated[str | None, typer.Option("--older-than", help="e.g. 30d (default from config)")] = None,
     docker_build_cache: Annotated[

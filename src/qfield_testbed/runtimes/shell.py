@@ -99,7 +99,12 @@ class SubprocessRunner:
         return completed.check() if check else completed
 
     def which(self, program: str) -> str | None:
-        return shutil.which(program)
+        """``program`` on PATH, but not a launcher: inside `deployment run`, `qgis` is still the one of the host."""
+        directories = os.environ.get("PATH", os.defpath).split(os.pathsep)
+        if deployment := os.environ.get("QFT_DEPLOYMENT_DIR"):
+            launchers = str(Path(deployment) / "bin")
+            directories = [directory for directory in directories if directory != launchers]
+        return shutil.which(program, path=os.pathsep.join(directories))
 
 
 Matcher = Callable[[tuple[str, ...]], bool]

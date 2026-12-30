@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 from pydantic import BaseModel, ConfigDict, Field
 
 from qfield_testbed.cache import Cache
@@ -30,6 +30,7 @@ from qfield_testbed.config import GlobalConfig
 from qfield_testbed.durations import parse_duration
 from qfield_testbed.errors import (
     AlreadyExistsError,
+    DeploymentBusyError,
     NotFoundError,
     RefusedError,
     ResourceExhaustedError,
@@ -41,6 +42,7 @@ from qfield_testbed.errors import (
 from qfield_testbed.identity import normalize, spec_diff, spec_hash
 from qfield_testbed.paths import Paths
 from qfield_testbed.ports import BLOCK_SIZE, PortBlock, make_prober
+from qfield_testbed.revisions.symbolic import Pinned, pin
 from qfield_testbed.runtimes import docker
 from qfield_testbed.runtimes.shell import ProcessResult, Runner, SubprocessRunner, run_process
 from qfield_testbed.spec import DeploymentSpec, HostSource, VersionSource
@@ -79,14 +81,21 @@ class Testbed:
         session: str | None = None,
         agent_session: str | None = None,
         ttl: float | Literal["default"] | None = "default",
+        pinned: Pinned | None = None,
     ) -> Deployment:
-        """Register a deployment: validate components for this host, allocate a slot, generate credentials.
+        """Register a deployment: pin and check its components, allocate a slot, generate credentials.
+
+        ``pinned`` is ``spec`` already pinned and checked against this host; what it warns of is in the ``warnings``
+        of the deployment returned.
 
         ``session`` is the owning bisect session, ``agent_session`` the agent session creating it. ``ttl`` (seconds,
         None for none) defaults to `agent_ttl` from the config for agents and to no expiry otherwise.
         """
         self.paths.ensure()
-        self._check_components(spec)
+        if pinned is None:
+            pinned = pin(self.runner, self.config.repositories, spec)
+            self._check_components(pinned.spec)
+        spec = pinned.spec
         prober = make_prober(docker.published_host_ports(self.runner))
         if agent_session and not session:
             agents = sum(1 for entry in self.registry.load().deployments.values() if entry.owner == "agent")
@@ -106,7 +115,7 @@ class Testbed:
                 password = secrets.token_urlsafe(12)
             state.credentials = Credentials(username=spec.qfieldcloud.test_account.username, password=password)
         for name in spec.components():
-            state.component(name)
+            state.component(name).requested = pinned.requested.get(name)
         save_state(self.paths.deployment_dir(spec.name), state)
         log.info(
             "registered deployment '%s' on slot %d (ports %d-%d)",
@@ -115,7 +124,9 @@ class Testbed:
             self.registry.port_block(state.slot).base,
             self.registry.port_block(state.slot).base + 99,
         )
-        return Deployment(self, spec.name)
+        deployment = Deployment(self, spec.name)
+        deployment.warnings = list(pinned.warnings)
+        return deployment
 
     def ensure(
         self,
@@ -126,54 +137,79 @@ class Testbed:
         force: bool = False,
         timeout: float | None = None,
         ttl: float | Literal["default"] | None = "default",
+        on_warning: Callable[[str], None] | None = None,
     ) -> EnsureResult:
         """Make sure a deployment of ``spec`` exists and is ready: reuse it when its identity matches, else create it.
 
-        A deployment with the same name but another identity is refused with a diff, unless ``replace``.
-        ``auto_name`` names it after its identity, so that equal specs share one deployment.
+        A deployment with the same name but another identity is refused with a diff, unless ``replace``: it is then
+        created again, and so is one whose `release` or `git` means another revision now.
+        ``auto_name`` names it after its identity, so that equal specs share one deployment. ``on_warning`` hears
+        what the start should not delay (default: the log); the result repeats it.
         """
         identity = normalize(self, spec)
         digest = spec_hash(identity)
         if auto_name:
             spec = spec.model_copy(update={"name": f"{spec.name[:13].rstrip('-')}-{digest[:6]}"})
         name = spec.name
+        with self._ensuring(name):
+            entry = self.registry.load().deployments.get(name)
+            pinned: Pinned | None = None
+            if entry is not None and entry.spec_hash != digest and not replace:
+                raise AlreadyExistsError(
+                    f"deployment '{name}' exists with another spec",
+                    hint="pass --replace to recreate it, or another name to keep both (`auto` names it after its spec)",
+                    details={
+                        "existing_hash": entry.spec_hash,
+                        "requested_hash": digest,
+                        "diff": spec_diff(self._identity(name), identity),
+                    },
+                )
+            if entry is not None and replace:
+                # whatever can fail comes before the removal: the existing deployment is then kept
+                pinned = pin(self.runner, self.config.repositories, spec)
+                if entry.spec_hash != digest or pinned.moved_from(self.deployment(name).spec):
+                    self._check_components(pinned.spec)
+                    self.authorize(name, "replace", force=force)
+                    self.deployment(name).remove()
+                    entry = None
+            if entry is not None:
+                return self._reuse(name, timeout, on_warning)
+            deployment = self.add(spec, agent_session=CALLER.agent_session, ttl=ttl, pinned=pinned)
+            self.registry.set_spec_hash(name, digest)
+            (deployment.directory / IDENTITY_FILE).write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
+            deployment.state.host_qgis = _host_qgis(self, spec)
+            deployment.save()
+            _start_warned(deployment, deployment.warnings, timeout, on_warning)
+            return EnsureResult(
+                deployment.info(), created=True, started=True, spec_hash=digest, warnings=deployment.warnings
+            )
+
+    def reuse(
+        self, name: str, *, timeout: float | None = None, on_warning: Callable[[str], None] | None = None
+    ) -> EnsureResult:
+        """Make sure the existing deployment ``name`` is ready, whatever its spec."""
+        with self._ensuring(name):
+            return self._reuse(name, timeout, on_warning)
+
+    @contextmanager
+    def _ensuring(self, name: str) -> Iterator[None]:
+        """Concurrent `ensure` of one name: the second waits for the first, then reuses what it made."""
         locks = self.paths.home / "locks"
         locks.mkdir(parents=True, exist_ok=True)
-        # concurrent `ensure` of one name: the second waits for the first, then reuses what it made
         with FileLock(locks / f"{name}.lock", timeout=ENSURE_LOCK_TIMEOUT_S):
-            entry = self.registry.load().deployments.get(name)
-            if entry is not None and entry.spec_hash != digest:
-                if not replace:
-                    raise AlreadyExistsError(
-                        f"deployment '{name}' exists with another spec",
-                        hint="pass --replace to recreate it, or --name auto to keep both",
-                        details={
-                            "existing_hash": entry.spec_hash,
-                            "requested_hash": digest,
-                            "diff": spec_diff(self._identity(name), identity),
-                        },
-                    )
-                self.authorize(name, "replace", force=force)
-                self.deployment(name).remove()
-                entry = None
-            warnings: list[str] = []
-            if entry is None:
-                deployment = self.add(spec, agent_session=CALLER.agent_session, ttl=ttl)
-                self.registry.set_spec_hash(name, digest)
-                (deployment.directory / IDENTITY_FILE).write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
-                deployment.state.host_qgis = _host_qgis(self, spec)
-                deployment.save()
-            else:
-                deployment = self.deployment(name, touch=True)
-                current = _host_qgis(self, spec)
-                if deployment.state.host_qgis and current and current != deployment.state.host_qgis:
-                    warnings.append(
-                        f"the host QGIS changed since '{name}' was created ({deployment.state.host_qgis} → {current})"
-                    )
-            started = deployment.state.status is not Status.RUNNING
-            if started:
-                deployment.start(timeout=timeout)
-            return EnsureResult(deployment.info(), entry is None, started, digest, warnings)
+            yield
+
+    def _reuse(self, name: str, timeout: float | None, on_warning: Callable[[str], None] | None) -> EnsureResult:
+        deployment = self.deployment(name, touch=True)
+        warnings: list[str] = []
+        created_with, current = deployment.state.host_qgis, _host_qgis(self, deployment.spec)
+        if created_with and current and current != created_with:
+            warnings.append(f"the host QGIS changed since '{name}' was created ({created_with} → {current})")
+        started = deployment.state.status is not Status.RUNNING
+        if started:
+            _start_warned(deployment, warnings, timeout, on_warning)
+        digest = self.registry.load().deployments[name].spec_hash
+        return EnsureResult(deployment.info(), created=False, started=started, spec_hash=digest, warnings=warnings)
 
     def _identity(self, name: str) -> dict[str, Any]:
         file = self.paths.deployment_dir(name) / IDENTITY_FILE
@@ -258,8 +294,22 @@ class EnsureResult:
     info: DeploymentInfo
     created: bool
     started: bool
-    spec_hash: str
+    spec_hash: str | None  # None: reused by its name, and created by `add`
     warnings: list[str]
+
+
+def _start_warned(
+    deployment: Deployment, warnings: list[str], timeout: float | None, on_warning: Callable[[str], None] | None
+) -> None:
+    """Start ``deployment`` once its ``warnings`` are given: the start can take long, or fail."""
+    for message in warnings:
+        (on_warning or log.warning)(message)
+    try:
+        deployment.start(timeout=timeout)
+    except TestbedError as exc:
+        if warnings:
+            exc.details.setdefault("warnings", warnings)
+        raise
 
 
 def _host_qgis(testbed: Testbed, spec: DeploymentSpec) -> str | None:
@@ -350,6 +400,7 @@ class ComponentInfo(BaseModel):
     version: str
     revision: str | None
     source: str  # the spec's `version` (`release:v26.29`, `worktree:…`), whatever the component reports
+    requested: str | None  # `release` or `git` when that is what was asked for, and `source` what it was pinned to
 
 
 class DeploymentInfo(BaseModel):
@@ -379,6 +430,7 @@ class Deployment:
         self.spec = load_spec(self.directory)
         self.state = load_state(self.directory)
         self.ports = testbed.registry.port_block(self.state.slot)
+        self.warnings: list[str] = []  # what `add` has to say of a deployment it just registered
 
     # --- components -------------------------------------------------------------------------------------
 
@@ -425,9 +477,16 @@ class Deployment:
 
     @contextmanager
     def locked(self, timeout: float = 5) -> Iterator[None]:
-        """Hold this deployment's lock (a start holds it throughout); raises `filelock.Timeout` when busy."""
-        with FileLock(self.directory / "deployment.lock", timeout=timeout):
+        """Hold this deployment's lock (a start holds it throughout); raises :class:`DeploymentBusyError` when busy."""
+        lock = FileLock(self.directory / "deployment.lock", timeout=timeout)
+        try:
+            lock.acquire()
+        except Timeout as exc:
+            raise DeploymentBusyError(self.name) from exc
+        try:
             yield
+        finally:
+            lock.release()
 
     def save(self) -> None:
         save_state(self.directory, self.state)
@@ -525,6 +584,7 @@ class Deployment:
                 raise NotFoundError(f"deployment '{self.name}' has no component '{component_name}'")
             # each component spec narrows `version` to its own sources; the caller passes one valid for this component
             component_spec.version = version  # pyright: ignore[reportAttributeAccessIssue]
+            self.state.component(component_name).requested = None
             (self.directory / "spec.yaml").write_text(self.spec.to_yaml())
             component = self.components(component_name)[0]
             component.stop()
@@ -564,6 +624,7 @@ class Deployment:
                     "revision": str(component_state.revision) if component_state.revision else None,
                     **component_state.summary,
                     "source": source,
+                    "requested": component_state.requested,
                 }
             )
         return DeploymentInfo(
@@ -601,9 +662,17 @@ class Deployment:
     def run(
         self, cmd: list[str], *, timeout: float | None = None, capture: bool = False, tail_lines: int = 200
     ) -> ProcessResult:
-        """Run a user command with this deployment's ``QFT_*`` environment (`qft deployment run`)."""
+        """Run a user command with this deployment's ``QFT_*`` environment (`qft deployment run`).
+
+        Its launchers come first in ``PATH``: `qgis` is the QGIS of the deployment.
+        """
+        path = os.pathsep.join([str(self.directory / "bin"), os.environ.get("PATH", os.defpath)])
         return run_process(
-            cmd, env={**os.environ, **self.env()}, timeout=timeout, capture=capture, tail_lines=tail_lines
+            cmd,
+            env={**os.environ, **self.env(), "PATH": path},
+            timeout=timeout,
+            capture=capture,
+            tail_lines=tail_lines,
         )
 
     def launcher(self, target: str) -> Path | None:

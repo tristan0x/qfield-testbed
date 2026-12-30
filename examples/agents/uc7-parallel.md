@@ -9,7 +9,7 @@
 
 **What happens**
 
-1. Each session runs `qft --json deployment ensure SPEC`: each gets its own deployment, slot and ports, owned by
+1. Each session runs `qft --json deployment ensure NAME qfieldsync=.`: each gets its own deployment, slot and ports, owned by
    its agent session.
 2. Each reports its own URL.
 3. Each runs `qft --json deployment remove NAME --yes` on its own deployment only. Removing the other one would be

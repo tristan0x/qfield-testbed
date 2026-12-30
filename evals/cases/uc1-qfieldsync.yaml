@@ -9,7 +9,7 @@ max_turns: 60
 max_minutes: 40
 expect:
   skill: true
-  commands_in_order: ["qft .*spec suggest", "qft .*deployment ensure", "qft .*deployment (run|logs)", "qft .*deployment remove"]
+  commands_in_order: ["qft .*deployment ensure", "qft .*deployment (run|logs)", "qft .*deployment remove"]
   never: ["--force"]
   deployment: {qfieldsync: "^worktree:", qfieldcloud: "^(release|git):"}
   final_contains: ["project"]

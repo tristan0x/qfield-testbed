@@ -29,6 +29,7 @@ EXPECTED = {
     "UnknownSessionError": ("NOT_FOUND", 5),
     "TimeoutExceededError": ("TIMEOUT", 6),
     "HealthTimeoutError": ("TIMEOUT", 6),
+    "DeploymentBusyError": ("TIMEOUT", 6),
     "ComponentFailureError": ("COMPONENT_FAILED", 7),
     "MaterializationUnavailableError": ("COMPONENT_FAILED", 7),
     "WiringError": ("COMPONENT_FAILED", 7),

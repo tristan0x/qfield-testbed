@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import threading
+from functools import partial
 from pathlib import Path
 
 import pytest
 
+from qfield_testbed.cli import main
 from qfield_testbed.deployment import Testbed
-from qfield_testbed.errors import AlreadyExistsError
+from qfield_testbed.errors import AlreadyExistsError, ComponentFailureError
 from qfield_testbed.revisions import Revision
 from qfield_testbed.runtimes.shell import FakeRunner
 from qfield_testbed.spec import DeploymentSpec
@@ -90,10 +92,43 @@ def test_concurrent_ensures_converge(testbed: Testbed) -> None:
 def test_ensure_command(testbed: Testbed, tmp_path: Path) -> None:
     spec_file = tmp_path / "demo.yaml"
     spec_file.write_text(SPEC)
-    first = json.loads(invoke(["--json", "deployment", "ensure", str(spec_file), "--timeout", "10m"]).stdout)["data"]
+    first = json.loads(invoke(["--json", "deployment", "ensure", "-f", str(spec_file), "--timeout", "10m"]).stdout)[
+        "data"
+    ]
     assert (first["name"], first["created"], first["status"]) == ("demo", True, "running")
-    again = invoke(["deployment", "ensure", "-"], stdin=SPEC)
+    again = invoke(["deployment", "ensure", "-f", "-"], stdin=SPEC)
     assert "deployment demo reused" in again.output
-    changed = invoke(["deployment", "ensure", "-", "--set", "qfieldcloud.worker_replicas=2"], stdin=SPEC)
+    changed = invoke(["deployment", "ensure", "qfieldcloud.worker_replicas=2", "-f", "-"], stdin=SPEC)
     assert isinstance(changed.exception, AlreadyExistsError)
     assert testbed.registry.load().deployments["demo"].spec_hash == first["spec_hash"]
+
+
+@pytest.mark.usefixtures("fake_components", "master_at")
+@pytest.mark.parametrize("by_name", [True, False])
+def test_a_reused_deployment_warns_before_a_start_that_fails(
+    testbed: Testbed, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, by_name: bool
+) -> None:
+    _ensure(testbed)
+    testbed.deployment("demo").stop()
+    monkeypatch.setattr(CliQgis, "resolve", lambda self: Revision(source=self.spec.version, label="host-5.0.0"))
+    said: list[str] = []
+
+    def fail(_self: CliQgis) -> None:
+        assert len(said) == 1
+        raise ComponentFailureError("no")
+
+    monkeypatch.setattr(CliQgis, "start", fail)
+    spec = DeploymentSpec.from_yaml(SPEC)
+    again = partial(testbed.reuse, "demo") if by_name else partial(testbed.ensure, spec)
+    with pytest.raises(ComponentFailureError) as failed:
+        again(on_warning=said.append)
+    assert "host QGIS changed" in said[0]
+    assert failed.value.details["warnings"] == said
+
+    # and from the command line, in the envelope of the failure
+    monkeypatch.setattr("sys.argv", ["qft", "--json", "deployment", "ensure", "demo"])
+    capsys.readouterr()
+    with pytest.raises(SystemExit):
+        main()
+    envelope = json.loads(capsys.readouterr().out)
+    assert (envelope["ok"], envelope["warnings"]) == (False, said)

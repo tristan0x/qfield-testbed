@@ -9,11 +9,11 @@
 
 **What happens**
 
-1. `qft --json spec suggest --path .`: QGIS with an isolated profile, and the checkout linked into it as a plugin.
-2. `qft --json deployment ensure SPEC`.
-3. The agent loads the plugin headless with
-   `qft --json deployment run NAME -- LAUNCHER --code SCRIPT` and reads the QGIS messages.
-4. `qft --json deployment remove NAME --yes`.
+1. `qft --json deployment ensure NAME`, in the checkout: QGIS with an isolated profile, and the checkout linked into
+   it as a plugin.
+2. The agent loads the plugin headless with
+   `qft --json deployment run NAME -- qgis --code SCRIPT` and reads the QGIS messages.
+3. `qft --json deployment remove NAME --yes`.
 
 **How to check**: the report quotes what QGIS logged while loading the plugin; the user's own QGIS profile is
 untouched.

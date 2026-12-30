@@ -2,7 +2,8 @@
 
 Two specs are the same deployment when their *normalized* forms are equal: every option with its default, keys
 in order, and moving refs (`git:<ref>`, `artifact:<ref>`) replaced by the commit they point to now. Release tags,
-paths and Docker tags are taken as written; the name and the description are not part of it. The QGIS installed
+paths and Docker tags are taken as written, and so are `release` and `git` alone: a deployment of "the latest
+release" stays the same deployment after a newer release (`ensure --replace` upgrades it). The name and the description are not part of it. The QGIS installed
 on the host is not either: `ensure` only warns when its version changed.
 """
 

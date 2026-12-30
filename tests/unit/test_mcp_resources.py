@@ -67,7 +67,7 @@ async def test_docs_glossary_and_schemas(client: Client) -> None:
 
 async def test_deployments_are_read_without_extending_their_ttl(client: Client, tmp_path: Path) -> None:
     (tmp_path / "demo.yaml").write_text("name: demo\nqgis: {version: host}\n")
-    assert invoke(["--json", "deployment", "add", str(tmp_path / "demo.yaml")]).exit_code == 0
+    assert invoke(["--json", "deployment", "add", "-f", str(tmp_path / "demo.yaml")]).exit_code == 0
     [listed] = json.loads(await read(client, "qft://deployments"))["deployments"]
     shown = json.loads(await read(client, "qft://deployments/demo"))
     assert (shown["name"], shown["last_used_at"]) == ("demo", listed["last_used_at"])

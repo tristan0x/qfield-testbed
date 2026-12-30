@@ -4,12 +4,13 @@ import typer
 import yaml
 
 from qfield_testbed.cli._console import console, emit
+from qfield_testbed.cli._examples import examples
 from qfield_testbed.config import GlobalConfig
 
 app = typer.Typer(no_args_is_help=True)
 
 
-@app.command()
+@app.command(epilog=examples(("the values in effect", "qft config show")))
 def show() -> None:
     """Print the effective configuration (file values, defaults and environment overrides)."""
     config = GlobalConfig.load()
@@ -21,7 +22,7 @@ def show() -> None:
     )
 
 
-@app.command()
+@app.command(epilog=examples(("edit the configuration", "$EDITOR $(qft config path)")))
 def path() -> None:
     """Print the configuration file path."""
     file = GlobalConfig.file_path()

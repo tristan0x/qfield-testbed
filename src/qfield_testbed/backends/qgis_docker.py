@@ -28,14 +28,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends libxcb-cursor0 
 """
 
 
-def _platform_lines(platform: str) -> list[str]:
-    """Set ``PLATFORM``, the Qt platform unless the caller sets one: the container only reaches X11."""
+def _platform_lines(platform: str, display: str) -> list[str]:
+    """Set ``PLATFORM``, the Qt platform unless the caller sets one: the container only reaches X11.
+
+    ``display`` is the ``DISPLAY`` that the container gets: a value, or the expansion of the caller's.
+    """
     if platform != "session":
         return [f"PLATFORM={platform}"]
     return [
         "PLATFORM=xcb",
         "# without a display, Qt stops on an error and QGIS never exits",
-        'if [ -z "${DISPLAY:-}${QT_QPA_PLATFORM:-}" ]; then',
+        f"if [ -z {_shell_token(display + '${QT_QPA_PLATFORM:-}')} ]; then",
         "  PLATFORM=offscreen",
         "  echo 'qft: no display: QGIS runs without a window (QT_QPA_PLATFORM=offscreen)' >&2",
         "fi",
@@ -141,7 +144,7 @@ class QgisDockerBackend:
             "set -euo pipefail",
             "# a TTY only when there is one (scripts drive QGIS headless with `--code` from a pipe)",
             "TTY_FLAGS=$([ -t 0 ] && echo -it || echo -i)",
-            *_platform_lines(env.get("QT_QPA_PLATFORM", platform)),
+            *_platform_lines(env.get("QT_QPA_PLATFORM", platform), display_env["DISPLAY"]),
             "EXTRA_ARGS=()",
             "# the caller's QFT_* variables and those named in QFT_FORWARD_ENV reach `--code` scripts;",
             "# `-e NAME` lets docker copy each value, so none is written into this file",

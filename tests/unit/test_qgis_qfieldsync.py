@@ -830,6 +830,21 @@ def test_qgis_docker_launcher_platform(tmp_path: Path, case: tuple[str, dict[str
     assert f"QT_QPA_PLATFORM={expected}" in _env_flags(argv)
 
 
+@pytest.mark.parametrize(("display", "expected"), [(":1", "PLATFORM=xcb"), ("", "PLATFORM=offscreen")])
+def test_qgis_docker_launcher_takes_the_display_of_the_spec(
+    tmp_path: Path, runner: FakeRunner, display: str, expected: str
+) -> None:
+    """`qgis.env: {DISPLAY: …}` is what the container gets, whatever the caller has."""
+    lines = QgisDockerBackend(runner, "ltr").launcher_lines(tmp_path, {"DISPLAY": display})
+    start = lines.index("PLATFORM=xcb")
+    script = "\n".join(["set -eu", *lines[start : lines.index("fi", start) + 1], "echo PLATFORM=$PLATFORM"])
+    caller = {"DISPLAY": "" if display else ":0"}
+    out = subprocess.run(
+        [shutil.which("bash") or "bash", "-c", script], env=caller, capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == expected
+
+
 @pytest.mark.parametrize(
     "case",
     [

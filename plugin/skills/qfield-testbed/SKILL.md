@@ -83,7 +83,7 @@ shell, either works; the CLI's `deployment run` has no MCP counterpart unless th
 | 3 | `PREREQ_MISSING`, `NEEDS_HUMAN` | **stop and ask the human**, quoting `hint` |
 | 4 | `RESOURCE_EXHAUSTED` | free slots or disk: remove your own deployments, `qft gc --expired --yes` |
 | 5 | `NOT_FOUND` | wrong name, ref or path: `qft --json deployment list` |
-| 6 | `TIMEOUT` | read `details` (component, step, `log_tail`), then the logs; retry once with more time |
+| 6 | `TIMEOUT` | read `details` (component, step, `log_tail`), then the logs; retry once with more time. "in use by another command": wait, then try again |
 | 7 | `COMPONENT_FAILED` | read `details.log_tail` and `qft deployment logs`; report it, it may be the bug |
 | 8 | `REFUSED` | confirmation (`--yes`) or ownership: see the safety rules |
 | 130 | `INTERRUPTED`, `ABORTED` | interrupted, or a bisect test aborted the session |

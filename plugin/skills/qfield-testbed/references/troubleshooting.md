@@ -6,7 +6,8 @@
   headless as well. `qft deployment launch` needs a real display.
 - **`TIMEOUT` / `COMPONENT_FAILED`**: `error.details` names the component and step and carries `log_tail`; then
   `qft --json deployment logs NAME --component C --tail 200`. A first `git:`/`worktree:` start builds images and
-  is slow: give `--timeout 40m` before concluding.
+  is slow: give `--timeout 40m` before concluding. A `TIMEOUT` that says "in use by another command" has none of
+  these details: wait for that command, then try again.
 - **`RESOURCE_EXHAUSTED`** (no free slot, port or disk): remove your own finished deployments,
   `qft gc --expired --yes`, `qft cache prune --dry-run` (ask the user before pruning: the cache is shared).
 - **Leftovers** after a crash (containers, networks, files with no deployment): `qft gc --orphaned --dry-run`, then

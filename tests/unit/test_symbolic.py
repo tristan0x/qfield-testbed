@@ -10,12 +10,12 @@ import pytest
 from qfield_testbed.bisect.scenario import BisectScenario
 from qfield_testbed.bisect.session import BisectSession
 from qfield_testbed.deployment import Testbed
-from qfield_testbed.errors import PrerequisiteMissingError
+from qfield_testbed.errors import ComponentFailureError, PrerequisiteMissingError, UnsupportedComponentError
 from qfield_testbed.identity import normalize, spec_hash
 from qfield_testbed.revisions.symbolic import component_url, default_branch, latest_release, pin
 from qfield_testbed.runtimes.shell import FakeRunner
 from qfield_testbed.spec import DeploymentSpec
-from tests.unit.test_cli_deployment import fake_components, invoke, isolate  # noqa: F401
+from tests.unit.test_cli_deployment import CliQgis, fake_components, invoke, isolate  # noqa: F401
 
 CLOUD = "name: demo\nqfieldcloud: {version: %s}\nqgis: {version: host}\n"
 
@@ -64,6 +64,10 @@ def test_pin_every_component(testbed: Testbed, runner: FakeRunner) -> None:
     android = "name: a\nqfieldcloud: {version: release}\nqfield-android: {version: git}\n"
     with pytest.raises(PrerequisiteMissingError, match=r"no successful android\.yml run on master"):
         _pin(testbed, android)
+    runner.available.discard("gh")
+    with pytest.raises(PrerequisiteMissingError, match="gh missing"):
+        _pin(testbed, android)
+    runner.available.add("gh")
     runner.reply_when(  # the head is not built yet
         lambda a: a[:2] == ("gh", "api") and {"branch=master", "event=push"} <= set(a),
         stdout=json.dumps({"workflow_runs": [{"id": 7, "head_sha": "c" * 40}]}),
@@ -91,7 +95,7 @@ def test_pin_every_component(testbed: Testbed, runner: FakeRunner) -> None:
 def test_without_a_release_the_default_branch(testbed: Testbed, runner: FakeRunner) -> None:
     has_head(runner, "QFieldCloud", "a" * 40)
     assert _pin(testbed, CLOUD % "release")[0]["qfieldcloud"] == "git:" + "a" * 40
-    with pytest.raises(PrerequisiteMissingError, match="no release"):  # an app is not built instead
+    with pytest.raises(PrerequisiteMissingError, match="no stable release"):  # an app is not built instead
         _pin(testbed, "name: a\nqfieldcloud: {version: git}\nqfield-desktop: {version: release}\n")
 
 
@@ -104,7 +108,7 @@ def test_urls_of_the_apps(testbed: Testbed) -> None:
 @pytest.mark.usefixtures("fake_components")
 @pytest.mark.parametrize(("version", "before"), [("release", "release:v26.28"), ("git", "git:" + "a" * 40)])
 def test_a_deployment_keeps_what_it_was_created_with(
-    testbed: Testbed, runner: FakeRunner, version: str, before: str
+    testbed: Testbed, runner: FakeRunner, monkeypatch: pytest.MonkeyPatch, version: str, before: str
 ) -> None:
     has_releases(runner, "QFieldCloud", "v26.28")
     has_head(runner, "QFieldCloud", "a" * 40)
@@ -128,7 +132,11 @@ def test_a_deployment_keeps_what_it_was_created_with(
         "release:v26.29" if version == "release" else "git:" + "b" * 40
     )
     assert replaced.spec_hash == created.spec_hash
-    assert testbed.ensure(spec, replace=True).created is False  # nothing new
+    monkeypatch.setattr(CliQgis, "check_host", lambda _self: ["no more disk"])
+    assert testbed.ensure(spec, replace=True).created is False  # nothing new: nothing asked of the host
+    with pytest.raises(UnsupportedComponentError, match="no more disk"):
+        testbed.ensure(DeploymentSpec.from_yaml(CLOUD % "release:v26.3"), replace=True)
+    assert testbed.registry.names() == ["demo"]
 
 
 @pytest.mark.usefixtures("fake_components")
@@ -137,17 +145,34 @@ def test_a_replacement_that_cannot_be_pinned_keeps_the_deployment(testbed: Testb
     testbed.ensure(DeploymentSpec.from_yaml(CLOUD % "release"))
     with pytest.raises(PrerequisiteMissingError, match="default branch"):  # no answer from the remote
         testbed.ensure(DeploymentSpec.from_yaml(CLOUD % "git"), replace=True)
+    runner.responses.clear()  # the tags cannot be read, the default branch can: not a reason to leave the release
+    runner.reply(["git", "ls-remote", "--tags"], returncode=128)
+    has_head(runner, "QFieldCloud", "a" * 40)
+    with pytest.raises(PrerequisiteMissingError, match="cannot read the releases"):
+        testbed.ensure(DeploymentSpec.from_yaml(CLOUD % "release"), replace=True)
     assert testbed.deployment("demo").info().components["qfieldcloud"].source == "release:v26.28"
 
 
 @pytest.mark.usefixtures("fake_components")
-def test_the_fallback_to_the_default_branch_is_a_warning(testbed: Testbed, runner: FakeRunner) -> None:
+def test_the_fallback_to_the_default_branch_is_a_warning(
+    testbed: Testbed, runner: FakeRunner, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     has_head(runner, "QFieldCloud", "a" * 40)
     spec = DeploymentSpec.from_yaml(CLOUD % "release")
     assert "from its default branch" in testbed.ensure(spec).warnings[0]
     assert testbed.ensure(spec).warnings == []
     added = invoke(["--json", "deployment", "add", "other", "qfieldcloud=release"])
     assert "from its default branch" in json.loads(added.stdout)["warnings"][0]
+
+    def fail(_self: CliQgis) -> None:
+        raise ComponentFailureError("no")
+
+    monkeypatch.setattr(CliQgis, "start", fail)
+    caplog.clear()
+    with pytest.raises(ComponentFailureError) as failed:
+        testbed.ensure(spec.model_copy(update={"name": "third"}))
+    assert "from its default branch" in failed.value.details["warnings"][0]
+    assert "from its default branch" in caplog.text
 
 
 @pytest.mark.usefixtures("fake_components")

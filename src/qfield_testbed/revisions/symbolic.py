@@ -44,8 +44,10 @@ def component_url(repositories: Repositories, component: str, repo: str | None =
 
 
 def latest_release(runner: Runner, component: str, url: str) -> str | None:
-    """Newest stable tag of ``url``, or None when there is none or the repository is not reachable."""
+    """Newest stable tag of ``url``, or None when it has none; an error when the repository does not answer."""
     result = runner.run(["git", "ls-remote", "--tags", "--refs", url], check=False, timeout=60)
+    if result.returncode != 0:  # not "no release": that would deploy the default branch instead
+        raise PrerequisiteMissingError(f"cannot read the releases of {url}", hint="check the network and the URL")
     tags = [line.split("refs/tags/", 1)[1] for line in result.stdout.splitlines() if "refs/tags/" in line]
     stable = [tag for tag in tags if re.fullmatch(RELEASE_TAGS.get(component, SEMVER_TAG), tag)]
     return max(stable, key=lambda tag: tuple(int(n) for n in re.findall(r"\d+", tag))) if stable else None
@@ -96,10 +98,15 @@ def _pinned(
             log.info("[%s] latest release: %s", name, tag)
             return ReleaseSource(tag=tag)
         if name.startswith("qfield-"):  # apps: building one is never a silent fallback
-            raise PrerequisiteMissingError(f"no release of {url} reachable for {name}", hint="check the network")
-        warnings.append(f"no release of {url} reachable: {name} from its default branch, which is not released")
+            raise PrerequisiteMissingError(f"{url} has no stable release for {name}", hint="check `repo` in the spec")
+        warnings.append(f"{url} has no stable release: {name} from its default branch, which is not released")
     branch, sha = default_branch(runner, url)
     if name == "qfield-android":  # the head may be still building, or its build may have failed
+        if runner.which("gh") is None:
+            raise PrerequisiteMissingError(
+                "gh missing (needed to find and download the CI builds of QField)",
+                hint="install the GitHub CLI, then `gh auth login`",
+            )
         built = latest_built_sha(runner, url, ANDROID_WORKFLOW, branch)
         if built is None:
             raise PrerequisiteMissingError(

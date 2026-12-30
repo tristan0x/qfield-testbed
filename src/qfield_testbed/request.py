@@ -66,11 +66,11 @@ def prepare_spec(testbed: Testbed, request: SpecRequest) -> PreparedSpec:
     draft = compose(testbed, base=base, words=request.words, detection=detection)
     components = [name for name in COMPONENT_NAMES if name in draft.spec]
     if base is None and not components:
-        if request.name in testbed.registry.names():  # a name alone reuses it: here it is to be replaced
+        if request.name in testbed.registry.names():
             raise UsageError(
-                f"nothing to replace '{request.name}' with: no component given, no checkout detected here",
-                hint=f"say what to deploy, e.g. `qft deployment ensure {request.name} qfieldsync=git --replace`, "
-                "or give a spec file with `-f`",
+                f"deployment '{request.name}' exists, and nothing says what to deploy instead",
+                hint=f"`qft deployment ensure {request.name}` reuses it; to replace it, `ensure --replace` needs "
+                "components or a spec file (`-f`)",
                 docs="getting-started",
             )
         existing = ", ".join(testbed.registry.names()) or "none"

@@ -287,6 +287,9 @@ def test_a_plugin_checkout_keeps_its_plugin(testbed: Testbed, tmp_path: Path, ho
     draft = compose(testbed, words=parse_words(["release"]), detection=detect(testbed.runner, root))
     assert "stays live" in draft.notes[0]
     assert "--no-detect" in draft.notes[0]
+    [note] = propose(testbed, detect(testbed.runner, root), {"release"}).notes
+    assert "stays live" in note
+    assert "--no-detect" not in note
     host_qgis["qgis:host"] = host_qgis["qgis:docker"] = Capability(False, ["qgis"], [])
     # a word names the QGIS: this host is not asked for one
     assert _compose(testbed, "qgis=docker:ltr", root=root) == {"qgis": {"plugins": plugins, "version": "docker:ltr"}}

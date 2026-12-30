@@ -85,14 +85,16 @@ class Testbed:
     ) -> Deployment:
         """Register a deployment: pin and check its components, allocate a slot, generate credentials.
 
-        ``pinned`` is ``spec`` already pinned and checked, by :meth:`_pin`; what it warns of is in the ``warnings``
+        ``pinned`` is ``spec`` already pinned and checked against this host; what it warns of is in the ``warnings``
         of the deployment returned.
 
         ``session`` is the owning bisect session, ``agent_session`` the agent session creating it. ``ttl`` (seconds,
         None for none) defaults to `agent_ttl` from the config for agents and to no expiry otherwise.
         """
         self.paths.ensure()
-        pinned = pinned or self._pin(spec)
+        if pinned is None:
+            pinned = pin(self.runner, self.config.repositories, spec)
+            self._check_components(pinned.spec)
         spec = pinned.spec
         prober = make_prober(docker.published_host_ports(self.runner))
         if agent_session and not session:
@@ -125,12 +127,6 @@ class Testbed:
         deployment = Deployment(self, spec.name)
         deployment.warnings = list(pinned.warnings)
         return deployment
-
-    def _pin(self, spec: DeploymentSpec) -> Pinned:
-        """``spec`` pinned, once this host is known to run it: everything that can fail before the registration."""
-        pinned = pin(self.runner, self.config.repositories, spec)
-        self._check_components(pinned.spec)
-        return pinned
 
     def ensure(
         self,
@@ -167,8 +163,10 @@ class Testbed:
                     },
                 )
             if entry is not None and replace:
-                pinned = self._pin(spec)  # before the removal: a failure here keeps the existing deployment
+                # whatever can fail comes before the removal: the existing deployment is then kept
+                pinned = pin(self.runner, self.config.repositories, spec)
                 if entry.spec_hash != digest or pinned.moved_from(self.deployment(name).spec):
+                    self._check_components(pinned.spec)
                     self.authorize(name, "replace", force=force)
                     self.deployment(name).remove()
                     entry = None
@@ -179,7 +177,14 @@ class Testbed:
             (deployment.directory / IDENTITY_FILE).write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
             deployment.state.host_qgis = _host_qgis(self, spec)
             deployment.save()
-            deployment.start(timeout=timeout)
+            for message in deployment.warnings:  # now: the start can take long, or fail
+                log.warning("%s", message)
+            try:
+                deployment.start(timeout=timeout)
+            except TestbedError as exc:
+                if deployment.warnings:
+                    exc.details.setdefault("warnings", deployment.warnings)
+                raise
             return EnsureResult(
                 deployment.info(), created=True, started=True, spec_hash=digest, warnings=deployment.warnings
             )

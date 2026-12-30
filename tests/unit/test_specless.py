@@ -87,7 +87,10 @@ def test_nothing_to_deploy(testbed: Testbed) -> None:
     # --replace needs to know what to deploy instead
     replaced = invoke(["deployment", "ensure", "old", "--replace"]).exception
     assert isinstance(replaced, UsageError)
-    assert "nothing to replace 'old' with" in str(replaced)
+    added = invoke(["deployment", "add", "old"]).exception
+    for error in (replaced, added):
+        assert "'old' exists" in str(error)
+        assert "`qft deployment ensure old` reuses it" in (getattr(error, "hint", None) or "")
 
 
 @pytest.mark.usefixtures("testbed")
@@ -97,6 +100,8 @@ def test_a_default_source_with_another_qgis() -> None:
     assert versions == {"qfieldcloud": "release", "qgis": "docker:ltr", "qfieldsync": "release"}
     file = SpecRequest(words=parse_words(["release"]), spec_yaml="name: a\nqgis: {version: host}\n")
     assert "applies to nothing" in prepare_spec(Testbed(), file).warnings[0]
+    empty = prepare_spec(Testbed(), SpecRequest(words=parse_words(["release"]), spec_yaml="name: a\n"))
+    assert set(empty.spec.components()) == {"qfieldcloud", "qgis", "qfieldsync"}
 
 
 @pytest.mark.usefixtures("testbed")

@@ -132,8 +132,7 @@ class _Builder:
                 self.rationale.append("this plugin installed from its folder into the isolated QGIS profile")
                 if self.words.default_source:
                     self.notes.append(
-                        f"the plugin of this checkout stays live: `{self.words.default_source}` does not apply to it "
-                        "(`--no-detect` leaves it out)"
+                        f"the plugin of this checkout stays live: `{self.words.default_source}` does not apply to it"
                     )
             case _:
                 pass
@@ -167,8 +166,9 @@ class _Builder:
     def complete(self) -> None:
         """Add the implied components, then give each component without a version its own."""
         default = self.words.default_source
-        standalone = self.detection is None and not self.has_base
-        if default and standalone and not any(name in self.spec for name in COMPONENT_NAMES if name != "qgis"):
+        given = {name for name in COMPONENT_NAMES if name in self.spec}
+        only_words = self.detection is None and not self.has_base
+        if default and (not given or (given == {"qgis"} and only_words)):
             self.add(*STANDARD)
         if "qfieldsync" in self.spec:
             self.add("qgis")
@@ -220,6 +220,8 @@ def compose(
     build = _Builder(testbed, base=base, words=words, detection=detection)
     if detection is not None:
         build.checkout(detection)
+        if detection.project == "qgis-plugin" and build.notes:
+            build.notes[-1] += " (`--no-detect` leaves it out)"  # an option that `spec suggest` does not have
     build.apply_words(directory or Path.cwd())
     build.complete()
     return Draft(build.spec, build.rationale, build.notes)
@@ -289,7 +291,10 @@ def _name_revisions(build: _Builder) -> None:
             continue
         url = component_url(build.testbed.config.repositories, name)
         if component["version"] == "release":
-            tag = latest_release(runner, name, url)
+            try:
+                tag = latest_release(runner, name, url)
+            except PrerequisiteMissingError:  # offline, a proposal is still useful: it is read before it is applied
+                tag = None
             if tag is not None:
                 component["version"] = f"release:{tag}"
                 build.rationale.append(f"{name} from its latest release, {tag}")

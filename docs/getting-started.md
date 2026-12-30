@@ -42,7 +42,7 @@ qft --install-completion
 
 Tab then proposes the deployments with their status, the components, their options and their versions. fish and zsh
 also show what each proposal means. The proposals come from the disk only: qft lists the tags and branches it has
-already fetched.
+already fetched. In zsh, the first Tab after `qft` in a new shell only loads the completion: press Tab again.
 
 ## First deployment
 

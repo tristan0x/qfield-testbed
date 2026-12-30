@@ -126,6 +126,11 @@ def _in_bash() -> bool:
     return os.environ.get("_QFT_COMPLETE") == "complete_bash"
 
 
+def _adds_a_space() -> bool:
+    """Whether the shell ends a single proposal with a space, even after `=` (fish does not)."""
+    return _in_bash() or os.environ.get("_QFT_COMPLETE") == "complete_zsh"
+
+
 def _cut_by_bash(incomplete: str) -> str:
     """What bash cut from the front of the word being typed: it splits words at `=` and `:` (COMP_WORDBREAKS)."""
     if not _in_bash():
@@ -148,8 +153,8 @@ def words(_ctx: typer.Context, incomplete: str) -> Proposals:
     """In two steps: what to set, up to its `=`, then the values it takes."""
     cut = _cut_by_bash(incomplete)
     proposals = [(value, text) for value, text in _words(cut + incomplete) if value.startswith(cut + incomplete)]
-    if _in_bash() and len(proposals) == 1 and proposals[0][0].endswith(_BREAKS):
-        # bash adds a space after a single proposal, but a value comes next: with more, it stops at what they share
+    if _adds_a_space() and len(proposals) == 1 and proposals[0][0].endswith(_BREAKS):
+        # a value comes next, not a space: with more than one proposal, the shell stops at what they share
         only = proposals[0][0]
         values = [(value, text) for value, text in _words(only) if value.startswith(only) and value != only]
         proposals += values or [(f"{only}VALUE", "")]

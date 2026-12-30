@@ -201,7 +201,7 @@ def ensure(
 
     existing = None if replace else reusable(testbed, request)
     if existing is not None:
-        data, warnings = service.deployment_ensure(existing, timeout=timeout, testbed=testbed)
+        data, warnings = service.deployment_ensure(existing, timeout=timeout, on_warning=say, testbed=testbed)
     else:
         prepared = _prepare(testbed, request)
         data, warnings = service.deployment_ensure(

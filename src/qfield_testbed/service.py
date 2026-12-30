@@ -259,7 +259,7 @@ def deployment_ensure(
     """
     testbed = _testbed(testbed)
     if isinstance(spec, str):
-        result = testbed.reuse(spec, timeout=seconds(timeout))
+        result = testbed.reuse(spec, timeout=seconds(timeout), on_warning=on_warning)
     else:
         result = testbed.ensure(
             spec,

@@ -173,28 +173,23 @@ class Testbed:
                     self.deployment(name).remove()
                     entry = None
             if entry is not None:
-                return self._reuse(name, timeout)
+                return self._reuse(name, timeout, on_warning)
             deployment = self.add(spec, agent_session=CALLER.agent_session, ttl=ttl, pinned=pinned)
             self.registry.set_spec_hash(name, digest)
             (deployment.directory / IDENTITY_FILE).write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
             deployment.state.host_qgis = _host_qgis(self, spec)
             deployment.save()
-            for message in deployment.warnings:  # now: the start can take long, or fail
-                (on_warning or log.warning)(message)
-            try:
-                deployment.start(timeout=timeout)
-            except TestbedError as exc:
-                if deployment.warnings:
-                    exc.details.setdefault("warnings", deployment.warnings)
-                raise
+            _start_warned(deployment, deployment.warnings, timeout, on_warning)
             return EnsureResult(
                 deployment.info(), created=True, started=True, spec_hash=digest, warnings=deployment.warnings
             )
 
-    def reuse(self, name: str, *, timeout: float | None = None) -> EnsureResult:
+    def reuse(
+        self, name: str, *, timeout: float | None = None, on_warning: Callable[[str], None] | None = None
+    ) -> EnsureResult:
         """Make sure the existing deployment ``name`` is ready, whatever its spec."""
         with self._ensuring(name):
-            return self._reuse(name, timeout)
+            return self._reuse(name, timeout, on_warning)
 
     @contextmanager
     def _ensuring(self, name: str) -> Iterator[None]:
@@ -204,7 +199,7 @@ class Testbed:
         with FileLock(locks / f"{name}.lock", timeout=ENSURE_LOCK_TIMEOUT_S):
             yield
 
-    def _reuse(self, name: str, timeout: float | None) -> EnsureResult:
+    def _reuse(self, name: str, timeout: float | None, on_warning: Callable[[str], None] | None) -> EnsureResult:
         deployment = self.deployment(name, touch=True)
         warnings: list[str] = []
         created_with, current = deployment.state.host_qgis, _host_qgis(self, deployment.spec)
@@ -212,7 +207,7 @@ class Testbed:
             warnings.append(f"the host QGIS changed since '{name}' was created ({created_with} → {current})")
         started = deployment.state.status is not Status.RUNNING
         if started:
-            deployment.start(timeout=timeout)
+            _start_warned(deployment, warnings, timeout, on_warning)
         digest = self.registry.load().deployments[name].spec_hash
         return EnsureResult(deployment.info(), created=False, started=started, spec_hash=digest, warnings=warnings)
 
@@ -301,6 +296,20 @@ class EnsureResult:
     started: bool
     spec_hash: str | None  # None: reused by its name, and created by `add`
     warnings: list[str]
+
+
+def _start_warned(
+    deployment: Deployment, warnings: list[str], timeout: float | None, on_warning: Callable[[str], None] | None
+) -> None:
+    """Start ``deployment`` once its ``warnings`` are given: the start can take long, or fail."""
+    for message in warnings:
+        (on_warning or log.warning)(message)
+    try:
+        deployment.start(timeout=timeout)
+    except TestbedError as exc:
+        if warnings:
+            exc.details.setdefault("warnings", warnings)
+        raise
 
 
 def _host_qgis(testbed: Testbed, spec: DeploymentSpec) -> str | None:

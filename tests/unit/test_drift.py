@@ -226,7 +226,8 @@ def test_every_command_has_examples_that_exist() -> None:
 
 
 def test_examples_are_printed_one_per_line() -> None:
-    lines = [line.strip() for line in invoke(["deployment", "remove", "--help"]).output.splitlines()]
+    output = invoke(["deployment", "remove", "--help"]).output
+    lines = [line.strip() for line in re.sub(r"\x1b\[[0-9;]*m", "", output).splitlines()]  # Typer forces colors in CI
     at = lines.index("Examples")
     assert lines[at + 1 : at + 3] == ["# one deployment", "qft deployment remove fix"]
 

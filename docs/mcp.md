@@ -48,7 +48,7 @@ gets `force: true` — which an agent should only pass when the user asked for i
 | `spec_suggest(path, needs?)` | a spec putting a checkout live (`spec_yaml` to pass on) | read-only, open-world (`git ls-remote`) |
 | `spec_validate(spec_yaml \| spec_path)` | validate a spec | read-only |
 | `scenario_validate(scenario_path)` | validate a bisect scenario and its script, without starting it | read-only |
-| `deployment_ensure(spec_yaml \| spec_path, name?, replace?, timeout?, ttl?, force?, wait?)` | create or reuse, and start (a job when long) | idempotent, open-world |
+| `deployment_ensure(name?, components?, values?, default_source?, detect?, spec_yaml? \| spec_path?, replace?, timeout?, ttl?, force?, wait?)` | create or reuse, and start (a job when long); see [below](#deploy-without-a-spec) | idempotent, open-world |
 | `deployment_list(agent_session?, owner?)`, `deployment_show(name)`, `deployment_logs(name, …)` | inspect | read-only |
 | `deployment_start`, `deployment_restart` (jobs when long), `deployment_stop`, `deployment_keep(name, ttl)` | lifecycle | idempotent |
 | `deployment_remove(name, force?)` | tear down | destructive |
@@ -63,6 +63,21 @@ gets `force: true` — which an agent should only pass when the user asked for i
 
 Destructive tools ask no confirmation themselves: the client does, from the annotation. `gc` and `cache_prune`
 only report what they would remove unless `dry_run: false`.
+
+### Deploy without a spec
+
+`deployment_ensure` takes what `qft deployment ensure NAME WORD…` takes, as arguments:
+
+| Argument | Same as | Example |
+|---|---|---|
+| `name` | `NAME`; `auto` derives it from the spec | `"fix"` |
+| `components` | `component=version` | `{"qfieldsync": "."}` |
+| `values` | `component.option=value` | `{"qfieldcloud.tls": true}` |
+| `default_source` | `release` or `git` | `"release"` |
+| `detect` | `false` is `--no-detect` | `false` |
+
+Relative paths start from the directory of the server, usually the project of the client. Use an absolute path when
+you are not sure. `name` alone reuses that deployment as it is.
 
 **`deployment_run` is off by default.** It runs any program on the host, with your user's rights; a client that
 has no shell should not get one through qft by accident. Start the server with `qft mcp serve --allow-run` to offer

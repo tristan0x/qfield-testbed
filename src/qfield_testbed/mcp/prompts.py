@@ -28,10 +28,10 @@ def register(mcp: MCPServer) -> None:
 Set up a qfield-testbed deployment for the checkout at {path}. Goal: {goal}
 
 1. testbed_doctor — what this host can run; stop if a component the goal needs is missing.
-2. spec_suggest(path="{path}") — with `needs` if the goal calls for it (sync, worker, android, tls, desktop,
-   master). Read its rationale and notes; adjust the YAML only if the goal asks for specific versions
-   (qft://spec/schema, qft://docs/spec).
-3. deployment_ensure(spec_yaml=…) — {LONG_CALLS}
+2. spec_suggest(path="{path}") — with `needs` if the goal calls for it (sync, worker, android, tls, desktop).
+   Read its rationale and notes.
+3. deployment_ensure(spec_yaml=…) — with `components` for the versions the goal asks for, e.g.
+   {{"qfieldcloud": "git"}} for its default branch (qft://docs/spec). {LONG_CALLS}
 4. deployment_show — tell me the deployment name, its URLs, the test account and the versions it runs.
 5. Work towards the goal; deployment_logs (component, service_name, since) shows what the components say.
 6. When done, deployment_remove — unless I want to look at it: then deployment_keep(ttl="3d").

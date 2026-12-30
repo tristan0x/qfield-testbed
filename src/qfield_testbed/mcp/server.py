@@ -34,14 +34,16 @@ from qfield_testbed.bisect.scenario import BisectScenario
 from qfield_testbed.caller import CALLER, set_agent_session
 from qfield_testbed.cli._console import OUTPUT
 from qfield_testbed.config import GlobalConfig
-from qfield_testbed.deployment import DeploymentInfo, DeploymentSummary
+from qfield_testbed.deployment import DeploymentInfo, DeploymentSummary, Testbed
 from qfield_testbed.durations import parse_duration
 from qfield_testbed.errors import TestbedError, UsageError, error_object
 from qfield_testbed.mcp import prompts, resources
 from qfield_testbed.mcp.jobs import Job, JobList, JobLogs, JobManager, JobRef
+from qfield_testbed.request import SpecRequest, prepare_spec, reusable
 from qfield_testbed.runtimes.shell import ProcessResult, send_uncaptured_output_to_stderr
 from qfield_testbed.spec import DeploymentSpec
 from qfield_testbed.suggest.propose import Proposal
+from qfield_testbed.words import Words, make_words
 
 log = logging.getLogger(__name__)
 
@@ -49,8 +51,8 @@ POLL_S = 0.5
 
 INSTRUCTIONS = """\
 qfield-testbed builds sandboxed deployments of the QField stack on this machine: QFieldCloud, QGIS with QFieldSync,
-QField on an emulator or the desktop. Typical flow: testbed_doctor (what this host can run) → spec_suggest (a spec
-putting a local checkout live) → deployment_ensure (create or reuse, then start; the first start can take minutes)
+QField on an emulator or the desktop. Typical flow: testbed_doctor (what this host can run) → deployment_ensure (a name
+and a version per component; create or reuse, then start; the first start can take minutes)
 → deployment_show / deployment_logs → deployment_remove when done. A long call (builds, starts) that outlasts the
 call ceiling answers with a `job`: follow it with job_status until it succeeds or fails. Deployments you create belong to this server's
 agent session and expire 24 h after their last use. Errors carry a stable `code` and a `hint`: follow the hint;
@@ -165,13 +167,25 @@ async def follow[T](
     return Pending[result_type](result=job.result)  # type: ignore[valid-type]
 
 
-def _spec(spec_yaml: str | None, spec_path: str | None, name: str | None = None) -> DeploymentSpec:
+ONE_SPEC = "give the spec either as `spec_yaml` (its text) or as `spec_path` (a file), not both"
+
+
+def _spec(spec_yaml: str | None, spec_path: str | None) -> DeploymentSpec:
     if (spec_yaml is None) == (spec_path is None):
-        raise UsageError("give the spec either as `spec_yaml` (its text) or as `spec_path` (a file), not both")
-    overrides = {"name": name} if name and name != "auto" else None
+        raise UsageError(ONE_SPEC)
     if spec_yaml is not None:
-        return DeploymentSpec.from_yaml(spec_yaml, overrides=overrides)
-    return DeploymentSpec.from_file(Path(spec_path or "").expanduser(), overrides=overrides)
+        return DeploymentSpec.from_yaml(spec_yaml)
+    return DeploymentSpec.from_file(Path(spec_path or "").expanduser())
+
+
+def _request(
+    name: str | None, words: Words, spec_yaml: str | None, spec_path: str | None, *, detect: bool
+) -> SpecRequest:
+    if spec_yaml is not None and spec_path is not None:
+        raise UsageError(ONE_SPEC)
+    if spec_path is not None:
+        return SpecRequest.of_file(Path(spec_path).expanduser(), name=name, words=words)
+    return SpecRequest(name=name, words=words, spec_yaml=spec_yaml, detect=detect)
 
 
 def build_server(*, allow_run: bool = False) -> MCPServer:  # noqa: C901, PLR0915 - one declaration per tool
@@ -210,31 +224,45 @@ def build_server(*, allow_run: bool = False) -> MCPServer:  # noqa: C901, PLR091
     @contract
     async def deployment_ensure(  # noqa: PLR0917 - MCP passes arguments by name
         ctx: Context,
+        name: str | None = None,
+        components: dict[str, str] | None = None,
+        values: dict[str, Any] | None = None,
+        default_source: Literal["release", "git"] | None = None,
+        detect: bool = True,
         spec_yaml: str | None = None,
         spec_path: str | None = None,
-        name: str | None = None,
         replace: bool = False,
-        timeout: str | None = "30m",
+        timeout: str | None = service.ENSURE_TIMEOUT,
         ttl: str | None = None,
         force: bool = False,
         wait: bool = True,
     ) -> Pending[EnsureResult]:
-        """Make sure a deployment of this spec exists and is ready: reuse it, or create and start it.
+        """Make sure a deployment exists and is ready: reuse it, or create and start it.
 
-        `name`: override the spec's name, `auto` to derive it from the spec. ALREADY_EXISTS means the name holds
+        `components`: a version each, e.g. {"qfieldsync": "."}: `release` (latest), `git` (default branch), release:TAG,
+        git:REF or a checkout path; what they need is added. `values`: options, e.g. {"qfieldcloud.tls": true}.
+        `default_source`: `release` or `git` for every other component. `detect`: deploy the checkout in the server's
+        directory live. A spec (`spec_yaml` or `spec_path`) replaces the detection; the others change it. `name` alone
+        reuses that deployment as it is; `auto` derives the name from the spec. ALREADY_EXISTS means the name holds
         another spec (see `details.diff`): rename it, or `replace=true` for a deployment of yours. `timeout` bounds
         the start (e.g. 20m); `ttl` how long it is kept after its last use (e.g. 8h, 3d). A first start can take
         minutes: when it outlasts the call, the answer is a `job` to follow with job_status (`wait=false`: at once).
         """
-        spec = _spec(spec_yaml, spec_path, name)
+        request = _request(name, make_words(components, values, default_source), spec_yaml, spec_path, detect=detect)
+        testbed = Testbed()
+        spec: DeploymentSpec | str | None = None if replace else reusable(testbed, request)
+        auto_name, noted = False, list[str]()
+        if spec is None:
+            prepared = await anyio.to_thread.run_sync(prepare_spec, testbed, request)
+            spec, auto_name, noted = prepared.spec, prepared.auto_name, prepared.warnings
 
         def run() -> EnsureResult:
             data, warnings = service.deployment_ensure(
-                spec, auto_name=name == "auto", replace=replace, force=force, timeout=timeout, ttl=ttl
+                spec, auto_name=auto_name, replace=replace, force=force, timeout=timeout, ttl=ttl
             )
-            return EnsureResult(**dict(data), warnings=warnings)
+            return EnsureResult(**dict(data), warnings=[*noted, *warnings])
 
-        deployment = None if name == "auto" else spec.name
+        deployment = None if auto_name else spec if isinstance(spec, str) else spec.name
         return await follow(
             jobs, ctx, "deployment_ensure", run, result_type=EnsureResult, deployment=deployment, wait=wait
         )

@@ -26,6 +26,10 @@ test:
   # manual: true                 # instead of `script`: you are prompted good / bad / skip after each swap
 ```
 
+The versions in `deployment:` take the same [shorthands](spec.md#shorthands) as a spec. `qft bisect start` resolves
+`release` and `git` once, so the fixed components stay the same for the whole session. A relative path in
+`deployment:` starts from the directory of the scenario file, as `test.script` does.
+
 Candidate rules: `first-parent` lists `git rev-list --first-parent good..bad` (one candidate per merged pull
 request, which is what QFieldCloud's history looks like); `tags:<glob>` lists matching tags between `good` and
 `bad` in creation order; `list` is explicit. Candidates that cannot be materialized (a CI artifact that

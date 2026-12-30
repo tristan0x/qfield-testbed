@@ -9,6 +9,9 @@ qft deployment env demo --format dotenv > .env    # K="v" lines for docker compo
 qft deployment env demo --format json             # {"variables": {...}} in the JSON envelope
 ```
 
+`qft deployment run` also puts `$QFT_DEPLOYMENT_DIR/bin` first in `PATH`: `qft deployment run demo -- qgis --code
+./check.py` starts the QGIS of the deployment.
+
 ## Deployment
 
 | Variable | Content |

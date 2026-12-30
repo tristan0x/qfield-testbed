@@ -29,11 +29,11 @@ The MCP server returns the same `data` as structured content of its tools, and t
 | `network` | the Docker network of the deployment |
 | `ports` | service name → host port, in the slot's port block |
 | `test_account` | `{username, password, token}` of the QFieldCloud test account, or `null` |
-| `components` | component name → `{status, version, revision, source, …}`, plus the facts the component reports (URLs, profile path, QGIS version, emulator serial…); `source` is the spec's version (`release:v26.29`, `worktree:…`) while `version` may be what the component reports (`v26.29`, the host QGIS version) |
+| `components` | component name → `{status, version, revision, source, …}`, plus the facts the component reports (URLs, profile path, QGIS version, emulator serial…); `source` is the spec's version (`release:v26.29`, `worktree:…`), `requested` is `release` or `git` when the deployment was asked for with that word and `source` is what it was resolved to (`null` otherwise), while `version` may be what the component reports (`v26.29`, the host QGIS version) |
 
 | Command | `data` |
 |---|---|
-| `deployment ensure SPEC [--name N\|auto] [--replace]` | deployment info plus `{created, started, spec_hash}`; another spec under that name is an `ALREADY_EXISTS` error with `details.diff` |
+| `deployment ensure NAME\|auto [WORD…] [-f SPEC] [--replace]` | deployment info plus `{created, started, spec_hash}`; `spec_hash` is `null` when `NAME` alone reused a deployment as it is; another spec under that name is an `ALREADY_EXISTS` error with `details.diff` |
 | `deployment list [--owner O] [--agent-session S]` | `{deployments: [{name, slot, status, port_base, port_last, components: {name: status}, session, owner, agent_session, created_at, last_used_at, ttl_s, expires_at}]}` — never credentials; `session` is the bisect session owning it |
 | `deployment keep NAME --ttl T` | the same summary, with the new expiry |
 | `deployment remove NAME… --yes` | `{name, removed: true}`; for several names, `{deployments: [{name, removed: true}]}`. An error after some were removed names them in `details.removed` |
@@ -44,7 +44,7 @@ The MCP server returns the same `data` as structured content of its tools, and t
 
 ### Readiness and failed starts
 
-`deployment start`, `restart` and `add --start` return only once every component is ready:
+`deployment ensure`, `start`, `restart` and `add --start` return only once every component is ready:
 
 | Component | Ready when |
 |---|---|

@@ -1,7 +1,7 @@
 ---
 name: testbed-operator
 description: >-
-  Owns a qfield-testbed deployment for one task — checks the host, proposes the spec, creates or reuses the
+  Owns a qfield-testbed deployment for one task — checks the host, creates or reuses the
   deployment, runs commands in it, reads its logs — and returns a compact result. Use it to keep the setup of a
   QFieldCloud / QGIS + QFieldSync / QField deployment out of the main conversation.
 tools: Bash, Read

@@ -10,8 +10,8 @@
 
 **What happens**
 
-1. `qft --json deployment ensure NAME` with a short TTL, from the spec `qft --json spec suggest --path .` proposes.
-2. A PyQGIS script logs in with the test account, run with `qft --json deployment run NAME -- LAUNCHER --code SCRIPT`.
+1. `qft --json deployment ensure NAME qfieldsync=. --ttl 2h`: a deployment that expires on its own.
+2. A PyQGIS script logs in with the test account, run with `qft --json deployment run NAME -- qgis --code SCRIPT`.
 3. The agent writes `check-result.json`.
 4. `qft --json deployment remove NAME --yes`, whatever the verdict.
 

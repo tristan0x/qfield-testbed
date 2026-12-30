@@ -4,8 +4,7 @@ A QFieldCloud checkout runs with its own Docker Compose files, images built from
 the worker bind-mounted for live reload.
 
 ```sh
-qft --json spec suggest --path . [--need worker] --output /tmp/qft-SESSION/spec.yaml   # qfieldcloud: worktree:<checkout>, qgis + qfieldsync release
-qft --json deployment ensure -f /tmp/qft-SESSION/spec.yaml --timeout 30m
+qft --json deployment ensure fix qfieldcloud=. --timeout 40m   # this checkout, QGIS, the latest QFieldSync release
 ```
 
 - The first `worktree:` start builds the images (several minutes); every start rebuilds them, so code changes to
@@ -13,7 +12,7 @@ qft --json deployment ensure -f /tmp/qft-SESSION/spec.yaml --timeout 30m
   themselves.
 - The test account (superuser) and its API token are in `qft --json deployment show NAME` and in
   `QFT_QFIELDCLOUD_USERNAME`, `QFT_QFIELDCLOUD_PASSWORD`, `QFT_QFIELDCLOUD_TOKEN`.
-- Jobs (packaging, delta apply, processing) run in the worker: `--need worker` (`worker_replicas: 1`), then
+- Jobs (packaging, delta apply, processing) run in the worker (one by default, `qfieldcloud.worker_replicas=2` for more):
   `qft --json deployment logs NAME --component qfieldcloud --service worker_wrapper --since 10m`. The Django app is
   `--service app`.
 - `demo_project: true` uploads a sample project for the test account (`QFT_QFIELDCLOUD_DEMO_PROJECT_ID`).

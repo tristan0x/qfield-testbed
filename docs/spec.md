@@ -15,7 +15,10 @@ qfield-ios: { … }
 qfield-desktop: { … }
 ```
 
-Dependency rules: `qfieldsync` needs `qgis`; every client (`qfieldsync`, `qfield-*`) needs `qfieldcloud`.
+Dependency rules: `qfieldsync` needs `qgis`; every client (`qfieldsync`, `qfield-*`) needs `qfieldcloud`. qft adds
+the component that a spec needs and does not have: `qgis` as `host`, `qfieldcloud` as `release`.
+
+`release`, `git` and `auto` are not deployment names: they have a meaning on the command line.
 
 ## Version sources
 
@@ -30,6 +33,26 @@ Every component has a `version`, written as `kind:value` or as a mapping (`{kind
 | `build:<path>` | Built locally with the component's own scripts (`scripts/build.sh` for QField). | qfield-android, qfield-ios (simulator build made on the Mac) |
 | `host` | The version installed on this machine. | qgis (default) |
 | `docker:<tag>` | `qgis/qgis:<tag>` from Docker Hub (`4.2.3`, `3.44.15`, `ltr`, `stable`, `latest`…). | qgis |
+
+### Shorthands
+
+These versions need no `kind:`. They work in a spec and on the command line:
+
+| Version | Meaning |
+|---|---|
+| `release` | The latest stable release of the component. |
+| `git` | The default branch of the component's repository. For `qfield-android`, the artifact its CI built from that branch. Refused for `qgis`, `qfield-ios` and `qfield-desktop`. |
+| a path that starts with `.`, `/` or `~` | Your local checkout: `worktree:` for `qfieldcloud` and `qfieldsync`, `build:` for `qfield-android` and `qfield-ios`. Refused for `qgis` and `qfield-desktop`. |
+
+qft resolves `release` and `git` once, when it creates the deployment, and keeps the result. The deployment does not
+change when a new release comes out. `qft deployment ensure NAME … --replace` creates it again with the new version. If
+no release can be read, `release` becomes `git:master`.
+
+### Relative paths
+
+A relative path in a spec file starts from the **directory of the file**: `worktree:`, `build:`, the `path` and the
+local `zip` of `qgis.plugins`. A relative path in a word, or in a spec read from stdin, starts from the current
+directory.
 
 ## Components
 
@@ -98,7 +121,20 @@ qfield-desktop:
   version: release:v4.3.5    # Linux AppImage
 ```
 
-## Overrides
+## Words
 
-`qft deployment ensure other -f SPEC qfieldsync=release:v4.22.3 qfieldcloud.tls=true`
-changes values before validation; values are parsed as YAML scalars.
+`qft deployment ensure` and `qft deployment add` take words after the name. A word sets one value, without a spec file
+or on top of one:
+
+```sh
+qft deployment ensure fix qfieldsync=. qfieldcloud.tls=true
+qft deployment ensure other -f SPEC qfieldsync=release:v4.22.3 qfieldcloud.worker_replicas=2
+```
+
+- `component=version` sets the version of a component, and adds the component if the spec does not have it.
+- `component.option=value` sets an option. qft reads the value as a YAML scalar.
+- `release` or `git` is the default source: the version of every component that no other word sets. It never changes
+  QGIS. Outside a checkout, a default source alone deploys QFieldCloud, QGIS and QFieldSync.
+
+With `-f`, qft does not look for a checkout in the current directory. Lists and mappings, such as `qgis.plugins`, need
+a spec file.

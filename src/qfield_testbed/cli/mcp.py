@@ -12,7 +12,7 @@ from qfield_testbed.errors import PrerequisiteMissingError
 
 app = typer.Typer(no_args_is_help=True)
 
-INSTALL_HINT = "uv tool install 'qfield-testbed[mcp] @ git+https://github.com/tristan0x/qfield-testbed@v0.2.0'"
+INSTALL_HINT = "uv tool install 'qfield-testbed[mcp] @ git+https://github.com/tristan0x/qfield-testbed@v0.3.0'"
 
 
 @app.command(

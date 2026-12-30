@@ -21,7 +21,7 @@ from qfield_testbed.errors import DeploymentExistsError, NoFreeSlotError, Unknow
 from qfield_testbed.paths import Paths
 from qfield_testbed.ports import PortBlock, PortProber, find_free_slot
 from qfield_testbed.revisions import Revision
-from qfield_testbed.spec import DeploymentSpec
+from qfield_testbed.spec import DeploymentSpec, load_yaml_mapping, read_spec
 
 
 def _now() -> datetime:
@@ -233,4 +233,5 @@ def save_state(directory: Path, state: DeploymentState) -> None:
 
 
 def load_spec(directory: Path) -> DeploymentSpec:
-    return DeploymentSpec.from_file(directory / "spec.yaml")
+    text = read_spec(directory / "spec.yaml")
+    return DeploymentSpec.from_mapping(load_yaml_mapping(text, "spec"), text, stored=True)

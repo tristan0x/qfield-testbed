@@ -8,6 +8,7 @@ from qfield_testbed.errors import SpecError
 from qfield_testbed.spec import (
     EXAMPLE_FULL,
     EXAMPLE_MINIMAL,
+    RESERVED_NAMES,
     DeploymentSpec,
     DockerSource,
     GitSource,
@@ -144,16 +145,34 @@ def test_qgis_only_accepts_host_or_docker() -> None:
     assert spec.qgis.version == DockerSource(tag="ltr")  # type: ignore[union-attr]
 
 
-def test_qfieldsync_requires_qgis() -> None:
-    with pytest.raises(SpecError, match="requires `qgis`"):
-        DeploymentSpec.from_yaml(
-            "name: a\nqfieldcloud: {version: release:v26.28}\nqfieldsync: {version: release:v4.23.1}\n"
-        )
+@pytest.mark.parametrize(
+    ("component", "completed"),
+    [
+        ("qfieldsync: {version: release:v4.23.1}", ["qfieldcloud", "qgis", "qfieldsync"]),
+        ("qfield-android: {version: release:v4.3.5}", ["qfieldcloud", "qfield-android"]),
+        ("qfield-desktop: {version: release}", ["qfieldcloud", "qfield-desktop"]),
+        ("qgis: {version: host}", ["qgis"]),
+    ],
+)
+def test_dependencies_are_added(component: str, completed: list[str]) -> None:
+    spec = DeploymentSpec.from_yaml(f"name: a\n{component}\n")
+    assert list(spec.components()) == completed
+    if spec.qfieldcloud:
+        assert str(spec.qfieldcloud.version) == "release"
 
 
-def test_clients_require_qfieldcloud() -> None:
-    with pytest.raises(SpecError, match="require"):
-        DeploymentSpec.from_yaml("name: a\nqgis: {version: host}\nqfieldsync: {version: release:v4.23.1}\n")
+def test_a_given_dependency_is_kept() -> None:
+    spec = DeploymentSpec.from_yaml("name: a\nqgis: {version: docker:ltr}\nqfieldsync: {version: git}\n")
+    assert str(spec.qgis.version) == "docker:ltr"  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("name", RESERVED_NAMES)
+def test_reserved_names(name: str) -> None:
+    text = f"name: {name}\nqgis: {{version: host}}\n"
+    with pytest.raises(SpecError, match="reserved"):
+        DeploymentSpec.from_yaml(text)
+    # a deployment created before the names were reserved still loads
+    assert DeploymentSpec.from_mapping({"name": name, "qgis": {}}, stored=True).name == name
 
 
 def test_empty_spec_rejected() -> None:

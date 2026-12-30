@@ -20,6 +20,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -259,6 +260,9 @@ AppImageSource = Annotated[
 
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,19}$")
 
+RESERVED_NAMES = ("release", "git", "auto")
+"""Words of the command line that a deployment name would be confused with."""
+
 COMPONENT_NAMES: tuple[str, ...] = (
     "qfieldcloud",
     "qgis",
@@ -268,6 +272,9 @@ COMPONENT_NAMES: tuple[str, ...] = (
     "qfield-desktop",
 )
 """Component names, in start order: servers first, then the desktop, then the mobile clients."""
+
+CLIENTS = ("qfieldsync", "qfield-android", "qfield-ios", "qfield-desktop")
+"""The components that need a QFieldCloud."""
 
 
 class TestAccountSpec(BaseModel):
@@ -384,20 +391,23 @@ class DeploymentSpec(BaseModel):
 
     @field_validator("name")
     @classmethod
-    def _name(cls, value: str) -> str:
+    def _name(cls, value: str, info: ValidationInfo) -> str:
         if not NAME_PATTERN.match(value):
             raise ValueError("name must match [a-z][a-z0-9-]{0,19} (used in container and network names)")
+        # a deployment created before these names were reserved must still load, if only to be removed
+        if value in RESERVED_NAMES and not (info.context or {}).get("stored"):
+            raise ValueError(f"name '{value}' is reserved: it is a word of `qft deployment ensure`")
         return value
 
     @model_validator(mode="after")
     def _dependencies(self) -> DeploymentSpec:
+        """Add what the given components cannot run without: QGIS for QFieldSync, a QFieldCloud for every client."""
         if not self.components():
             raise ValueError("a deployment needs at least one component")
         if self.qfieldsync and not self.qgis:
-            raise ValueError("`qfieldsync` requires `qgis`")
-        clients = [n for n in ("qfieldsync", "qfield-android", "qfield-ios", "qfield-desktop") if self.component(n)]
-        if clients and not self.qfieldcloud:
-            raise ValueError(f"{', '.join(clients)} require(s) `qfieldcloud`")
+            self.qgis = QgisSpec()
+        if not self.qfieldcloud and any(self.component(client) for client in CLIENTS):
+            self.qfieldcloud = QFieldCloudSpec(version=LatestReleaseSource())
         return self
 
     def component(self, name: str) -> ComponentSpec | None:
@@ -410,10 +420,13 @@ class DeploymentSpec(BaseModel):
     # --- I/O --------------------------------------------------------------------------------------------
 
     @classmethod
-    def from_mapping(cls, data: dict[str, Any], text: str | None = None) -> DeploymentSpec:
-        """Validate ``data``; ``text`` is the YAML it comes from, to locate the errors."""
+    def from_mapping(cls, data: dict[str, Any], text: str | None = None, *, stored: bool = False) -> DeploymentSpec:
+        """Validate ``data``; ``text`` is the YAML it comes from, to locate the errors.
+
+        ``stored``: the spec of a registered deployment, which may bear a name that is reserved since.
+        """
         try:
-            return cls.model_validate(data)
+            return cls.model_validate(data, context={"stored": stored})
         except ValidationError as exc:
             raise invalid("invalid spec:", validation_issues(exc, text), hint=version_hint(exc)) from exc
 

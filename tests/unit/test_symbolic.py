@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from qfield_testbed.identity import normalize, spec_hash
 from qfield_testbed.revisions.symbolic import component_url, default_branch, latest_release, pin
 from qfield_testbed.runtimes.shell import FakeRunner
 from qfield_testbed.spec import DeploymentSpec
-from tests.unit.test_cli_deployment import fake_components, isolate  # noqa: F401
+from tests.unit.test_cli_deployment import fake_components, invoke, isolate  # noqa: F401
 
 CLOUD = "name: demo\nqfieldcloud: {version: %s}\nqgis: {version: host}\n"
 
@@ -38,8 +39,8 @@ def testbed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: FakeRunner)
 
 
 def _pin(testbed: Testbed, text: str) -> tuple[dict[str, str], dict[str, str]]:
-    spec, requested = pin(testbed.runner, testbed.config.repositories, DeploymentSpec.from_yaml(text))
-    return {name: str(component.version) for name, component in spec.components().items()}, requested
+    pinned = pin(testbed.runner, testbed.config.repositories, DeploymentSpec.from_yaml(text))
+    return {name: str(component.version) for name, component in pinned.spec.components().items()}, pinned.requested
 
 
 def test_latest_release_is_the_newest_stable_tag(runner: FakeRunner) -> None:
@@ -113,6 +114,33 @@ def test_a_deployment_keeps_what_it_was_created_with(
     again = testbed.ensure(spec)
     assert (again.created, again.info.components["qfieldcloud"].source) == (False, before)
     assert spec_hash(normalize(testbed, spec)) == created.spec_hash
+
+    replaced = testbed.ensure(spec, replace=True)
+    assert replaced.created
+    assert replaced.info.components["qfieldcloud"].source == (
+        "release:v26.29" if version == "release" else "git:" + "b" * 40
+    )
+    assert replaced.spec_hash == created.spec_hash
+    assert testbed.ensure(spec, replace=True).created is False  # nothing new
+
+
+@pytest.mark.usefixtures("fake_components")
+def test_a_replacement_that_cannot_be_pinned_keeps_the_deployment(testbed: Testbed, runner: FakeRunner) -> None:
+    has_releases(runner, "QFieldCloud", "v26.28")
+    testbed.ensure(DeploymentSpec.from_yaml(CLOUD % "release"))
+    with pytest.raises(PrerequisiteMissingError, match="default branch"):  # no answer from the remote
+        testbed.ensure(DeploymentSpec.from_yaml(CLOUD % "git"), replace=True)
+    assert testbed.deployment("demo").info().components["qfieldcloud"].source == "release:v26.28"
+
+
+@pytest.mark.usefixtures("fake_components")
+def test_the_fallback_to_the_default_branch_is_a_warning(testbed: Testbed, runner: FakeRunner) -> None:
+    has_head(runner, "QFieldCloud", "a" * 40)
+    spec = DeploymentSpec.from_yaml(CLOUD % "release")
+    assert "from its default branch" in testbed.ensure(spec).warnings[0]
+    assert testbed.ensure(spec).warnings == []
+    added = invoke(["--json", "deployment", "add", "other", "qfieldcloud=release"])
+    assert "from its default branch" in json.loads(added.stdout)["warnings"][0]
 
 
 @pytest.mark.usefixtures("fake_components")

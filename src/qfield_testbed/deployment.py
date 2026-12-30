@@ -41,7 +41,7 @@ from qfield_testbed.errors import (
 from qfield_testbed.identity import normalize, spec_diff, spec_hash
 from qfield_testbed.paths import Paths
 from qfield_testbed.ports import BLOCK_SIZE, PortBlock, make_prober
-from qfield_testbed.revisions.symbolic import pin
+from qfield_testbed.revisions.symbolic import Pinned, pin
 from qfield_testbed.runtimes import docker
 from qfield_testbed.runtimes.shell import ProcessResult, Runner, SubprocessRunner, run_process
 from qfield_testbed.spec import DeploymentSpec, HostSource, VersionSource
@@ -80,15 +80,19 @@ class Testbed:
         session: str | None = None,
         agent_session: str | None = None,
         ttl: float | Literal["default"] | None = "default",
+        pinned: Pinned | None = None,
     ) -> Deployment:
         """Register a deployment: pin and check its components, allocate a slot, generate credentials.
+
+        ``pinned`` is ``spec`` already pinned and checked, by :meth:`_pin`; what it warns of is in the ``warnings``
+        of the deployment returned.
 
         ``session`` is the owning bisect session, ``agent_session`` the agent session creating it. ``ttl`` (seconds,
         None for none) defaults to `agent_ttl` from the config for agents and to no expiry otherwise.
         """
         self.paths.ensure()
-        spec, requested = pin(self.runner, self.config.repositories, spec)
-        self._check_components(spec)
+        pinned = pinned or self._pin(spec)
+        spec = pinned.spec
         prober = make_prober(docker.published_host_ports(self.runner))
         if agent_session and not session:
             agents = sum(1 for entry in self.registry.load().deployments.values() if entry.owner == "agent")
@@ -108,7 +112,7 @@ class Testbed:
                 password = secrets.token_urlsafe(12)
             state.credentials = Credentials(username=spec.qfieldcloud.test_account.username, password=password)
         for name in spec.components():
-            state.component(name).requested = requested.get(name)
+            state.component(name).requested = pinned.requested.get(name)
         save_state(self.paths.deployment_dir(spec.name), state)
         log.info(
             "registered deployment '%s' on slot %d (ports %d-%d)",
@@ -117,7 +121,15 @@ class Testbed:
             self.registry.port_block(state.slot).base,
             self.registry.port_block(state.slot).base + 99,
         )
-        return Deployment(self, spec.name)
+        deployment = Deployment(self, spec.name)
+        deployment.warnings = list(pinned.warnings)
+        return deployment
+
+    def _pin(self, spec: DeploymentSpec) -> Pinned:
+        """``spec`` pinned, once this host is known to run it: everything that can fail before the registration."""
+        pinned = pin(self.runner, self.config.repositories, spec)
+        self._check_components(pinned.spec)
+        return pinned
 
     def ensure(
         self,
@@ -131,7 +143,8 @@ class Testbed:
     ) -> EnsureResult:
         """Make sure a deployment of ``spec`` exists and is ready: reuse it when its identity matches, else create it.
 
-        A deployment with the same name but another identity is refused with a diff, unless ``replace``.
+        A deployment with the same name but another identity is refused with a diff, unless ``replace``: it is then
+        created again, and so is one whose `release` or `git` means another revision now.
         ``auto_name`` names it after its identity, so that equal specs share one deployment.
         """
         identity = normalize(self, spec)
@@ -141,29 +154,34 @@ class Testbed:
         name = spec.name
         with self._ensuring(name):
             entry = self.registry.load().deployments.get(name)
-            if entry is not None and entry.spec_hash != digest:
-                if not replace:
-                    raise AlreadyExistsError(
-                        f"deployment '{name}' exists with another spec",
-                        hint="pass --replace to recreate it, or another name to keep both (`auto` names it after its spec)",
-                        details={
-                            "existing_hash": entry.spec_hash,
-                            "requested_hash": digest,
-                            "diff": spec_diff(self._identity(name), identity),
-                        },
-                    )
-                self.authorize(name, "replace", force=force)
-                self.deployment(name).remove()
-                entry = None
+            pinned: Pinned | None = None
+            if entry is not None and entry.spec_hash != digest and not replace:
+                raise AlreadyExistsError(
+                    f"deployment '{name}' exists with another spec",
+                    hint="pass --replace to recreate it, or another name to keep both (`auto` names it after its spec)",
+                    details={
+                        "existing_hash": entry.spec_hash,
+                        "requested_hash": digest,
+                        "diff": spec_diff(self._identity(name), identity),
+                    },
+                )
+            if entry is not None and replace:
+                pinned = self._pin(spec)  # before the removal: a failure here keeps the existing deployment
+                if entry.spec_hash != digest or pinned.moved_from(self.deployment(name).spec):
+                    self.authorize(name, "replace", force=force)
+                    self.deployment(name).remove()
+                    entry = None
             if entry is not None:
                 return self._reuse(name, timeout)
-            deployment = self.add(spec, agent_session=CALLER.agent_session, ttl=ttl)
+            deployment = self.add(spec, agent_session=CALLER.agent_session, ttl=ttl, pinned=pinned)
             self.registry.set_spec_hash(name, digest)
             (deployment.directory / IDENTITY_FILE).write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
             deployment.state.host_qgis = _host_qgis(self, spec)
             deployment.save()
             deployment.start(timeout=timeout)
-            return EnsureResult(deployment.info(), created=True, started=True, spec_hash=digest, warnings=[])
+            return EnsureResult(
+                deployment.info(), created=True, started=True, spec_hash=digest, warnings=deployment.warnings
+            )
 
     def reuse(self, name: str, *, timeout: float | None = None) -> EnsureResult:
         """Make sure the existing deployment ``name`` is ready, whatever its spec."""
@@ -395,6 +413,7 @@ class Deployment:
         self.spec = load_spec(self.directory)
         self.state = load_state(self.directory)
         self.ports = testbed.registry.port_block(self.state.slot)
+        self.warnings: list[str] = []  # what `add` has to say of a deployment it just registered
 
     # --- components -------------------------------------------------------------------------------------
 

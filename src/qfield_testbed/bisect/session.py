@@ -170,12 +170,14 @@ class BisectSession:
         mirror = Mirror(testbed.runner, testbed.paths, repo_url)
         candidates = resolve_candidates(mirror, scenario)
         # `release` and `git` mean the same revision for every candidate, however long the session lasts
-        fixed, _ = pin(
+        pinned = pin(
             testbed.runner,
             testbed.config.repositories,
             scenario.deployment_spec(version_for(scenario, candidates[0])),
         )
-        scenario = scenario.with_fixed(fixed)
+        for message in pinned.warnings:
+            log.warning("%s", message)
+        scenario = scenario.with_fixed(pinned.spec)
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "scenario.yaml").write_text(scenario.to_yaml())
         state = SessionState(name=name, scenario=scenario, repo_url=repo_url, candidates=candidates)

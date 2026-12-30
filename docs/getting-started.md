@@ -172,6 +172,7 @@ qft deployment ensure fix                              # the name alone: reuse `
 Two specs are the same deployment when every option matches and their `git:`/`artifact:` refs point to the same
 commit — the name, the description and the host QGIS version don't count. `release` and `git` alone are resolved once,
 when the deployment is created: a later `ensure` reuses the deployment even after a new release or a new commit.
-`qft deployment show` gives the version they were resolved to, and `--replace` takes the new one. When a deployment of that name exists
-with another spec (`git:master` moved on, an option changed), `ensure` refuses (exit 2) and shows the diff; pass
-`--replace` to recreate it, or pin a sha to keep it stable.
+`qft deployment show` gives the version they were resolved to. The same `ensure` with `--replace` recreates the
+deployment if there is a new one. When a deployment of that name exists with another spec (`git:master` moved on, an
+option changed), `ensure` refuses (exit 2) and shows the diff; pass `--replace` to recreate it, or pin a sha to keep
+it stable.

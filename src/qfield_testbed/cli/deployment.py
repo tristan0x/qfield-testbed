@@ -138,6 +138,8 @@ def add(
     deployment = testbed.add(
         spec, agent_session=CALLER.agent_session, ttl=parse_ttl(ttl) if ttl is not None else "default"
     )
+    for message in deployment.warnings:
+        warn(message)
     ok(
         f"deployment [bold]{spec.name}[/] registered on slot {deployment.state.slot} "
         f"(ports {deployment.ports.base}–{deployment.ports.base + 99})"
@@ -172,7 +174,11 @@ def ensure(
     *,
     file: FileOpt = None,
     replace: Annotated[
-        bool, typer.Option("--replace", help="Recreate a deployment of that name made from another spec")
+        bool,
+        typer.Option(
+            "--replace",
+            help="Recreate the deployment of that name if its spec, or what `release` or `git` means, changed",
+        ),
     ] = False,
     timeout: TimeoutOpt = service.ENSURE_TIMEOUT,
     ttl: TtlOpt = None,

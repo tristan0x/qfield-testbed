@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass, field
 
 from qfield_testbed.config import Repositories
 from qfield_testbed.errors import PrerequisiteMissingError
@@ -59,20 +60,33 @@ def default_branch(runner: Runner, url: str) -> tuple[str, str]:
     return branch.group(1), sha.group(1)
 
 
-def pin(runner: Runner, repositories: Repositories, spec: DeploymentSpec) -> tuple[DeploymentSpec, dict[str, str]]:
-    """``spec`` with its symbolic sources pinned, and what was asked for (`release`, `git`) per pinned component."""
-    pinned = spec.model_copy(deep=True)
-    requested: dict[str, str] = {}
-    for name, component in pinned.components().items():
+@dataclass(frozen=True)
+class Pinned:
+    """A spec without symbolic sources."""
+
+    spec: DeploymentSpec
+    requested: dict[str, str] = field(default_factory=dict)  # `release` or `git`, per component that was pinned
+    warnings: list[str] = field(default_factory=list)
+
+    def moved_from(self, existing: DeploymentSpec) -> bool:
+        """Whether a symbolic source means another revision now than the one ``existing`` was pinned to."""
+        now, before = self.spec.components(), existing.components()
+        return any(name not in before or now[name].version != before[name].version for name in self.requested)
+
+
+def pin(runner: Runner, repositories: Repositories, spec: DeploymentSpec) -> Pinned:
+    """``spec`` with each symbolic source replaced by the revision it means now."""
+    pinned = Pinned(spec.model_copy(deep=True))
+    for name, component in pinned.spec.components().items():
         if isinstance(component.version, LatestReleaseSource | DefaultBranchSource):
-            requested[name] = str(component.version)
+            pinned.requested[name] = str(component.version)
             # each component narrows `version` to its own sources; a symbolic one is pinned to one it takes
-            component.version = _pinned(runner, repositories, name, component)  # pyright: ignore[reportAttributeAccessIssue]
-    return pinned, requested
+            component.version = _pinned(runner, repositories, name, component, pinned.warnings)  # pyright: ignore[reportAttributeAccessIssue]
+    return pinned
 
 
 def _pinned(
-    runner: Runner, repositories: Repositories, name: str, component: ComponentSpec
+    runner: Runner, repositories: Repositories, name: str, component: ComponentSpec, warnings: list[str]
 ) -> ReleaseSource | GitSource | ArtifactSource:
     url = component_url(repositories, name, getattr(component, "repo", None))
     if isinstance(component.version, LatestReleaseSource):
@@ -82,7 +96,7 @@ def _pinned(
             return ReleaseSource(tag=tag)
         if name.startswith("qfield-"):  # apps: building one is never a silent fallback
             raise PrerequisiteMissingError(f"no release of {url} reachable for {name}", hint="check the network")
-        log.warning("no release of %s reachable: %s from its default branch", url, name)
+        warnings.append(f"no release of {url} reachable: {name} from its default branch, which is not released")
     branch, sha = default_branch(runner, url)
     log.info("[%s] head of %s: %s", name, branch, sha[:12])
     return ArtifactSource(ref=sha) if name == "qfield-android" else GitSource(ref=sha)

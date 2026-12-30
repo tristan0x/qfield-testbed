@@ -45,8 +45,9 @@ These versions need no `kind:`. They work in a spec and on the command line:
 | a path that starts with `.`, `/` or `~` | Your local checkout: `worktree:` for `qfieldcloud` and `qfieldsync`, `build:` for `qfield-android` and `qfield-ios`. Refused for `qgis` and `qfield-desktop`. |
 
 qft resolves `release` and `git` once, when it creates the deployment, and keeps the result. The deployment does not
-change when a new release comes out. `qft deployment ensure NAME … --replace` creates it again with the new version. If
-no release can be read, `release` becomes `git:master`.
+change when a new release comes out. `qft deployment ensure NAME … --replace` creates it again when
+they mean another version now. If no release can be read, `release` becomes the head commit of the default branch for
+`qfieldcloud` and `qfieldsync`, with a warning, and an error for the QField apps.
 
 ### Relative paths
 

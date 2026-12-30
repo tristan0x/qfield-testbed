@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -167,6 +168,23 @@ def test_bash_new_word_after_equals_and_a_space() -> None:
     }
     result = CliRunner().invoke(app, [], prog_name="qft", env=env)
     assert "qfieldsync=" in result.output.split()  # words, not versions of qfieldcloud
+
+
+@pytest.mark.usefixtures("mirror")
+@pytest.mark.parametrize(
+    ("typed", "proposed"),
+    [
+        # never a single proposal that ends with `=` or `:`: zsh would add a space after it
+        ("qfield-d", ["qfield-desktop=", "qfield-desktop=release"]),
+        ("qfieldcloud.w", ["qfieldcloud.worker_replicas=", "qfieldcloud.worker_replicas=VALUE"]),
+        ("qfieldcloud=git:ma", ["qfieldcloud=git:master"]),
+    ],
+)
+def test_zsh_adds_no_space_before_a_value(typed: str, proposed: list[str]) -> None:
+    env = {"_QFT_COMPLETE": "complete_zsh", "_TYPER_COMPLETE_ARGS": f"qft deployment ensure fix {typed}"}
+    result = CliRunner().invoke(app, [], prog_name="qft", env=env)
+    values = re.findall(r'^(?:_arguments .*\(\()?"([^"]+)"', result.output, re.MULTILINE)
+    assert sorted(value.replace("\\", "") for value in values) == proposed
 
 
 @pytest.mark.usefixtures("testbed")

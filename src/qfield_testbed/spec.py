@@ -438,7 +438,7 @@ class DeploymentSpec(BaseModel):
         """A spec from its text; relative paths are resolved against ``base`` (default: the current directory)."""
         data = anchor_paths(load_yaml_mapping(text, "spec"), base or Path.cwd())
         for dotted, value in (overrides or {}).items():
-            set_dotted(data, dotted, value)
+            set_dotted(data, dotted, parse_value(dotted, value))
         return cls.from_mapping(data, text)
 
     @classmethod
@@ -539,18 +539,23 @@ def _anchor_plugin(plugin: Any, base: Path) -> Any:
     }
 
 
-def set_dotted(data: dict[str, Any], dotted: str, value: str) -> None:
-    """Set ``a.b`` to ``value``, parsed as YAML so that `true` and `3` keep their type."""
+def parse_value(dotted: str, text: str) -> Any:
+    """The value of an option written on the command line: YAML, so that `true` and `3` keep their type."""
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise SpecError(f"cannot set '{dotted}': '{text}' is not a YAML value") from exc
+
+
+def set_dotted(data: dict[str, Any], dotted: str, value: Any) -> None:
+    """Set the option ``a.b`` of ``data``."""
     *parents, leaf = dotted.split(".")
     node = data
     for key in parents:
         node = node.setdefault(key, {})
         if not isinstance(node, dict):
             raise SpecError(f"cannot set '{dotted}': '{key}' is not a mapping")
-    try:
-        node[leaf] = yaml.safe_load(value)
-    except yaml.YAMLError as exc:
-        raise SpecError(f"cannot set '{dotted}': '{value}' is not a YAML value") from exc
+    node[leaf] = value
 
 
 @dataclass

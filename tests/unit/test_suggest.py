@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from qfield_testbed.deployment import Testbed
 from qfield_testbed.doctor import CAPABILITIES, Capability
-from qfield_testbed.errors import PrerequisiteMissingError, UsageError
+from qfield_testbed.errors import PrerequisiteMissingError, SpecError, UsageError
 from qfield_testbed.runtimes.shell import FakeRunner, SubprocessRunner
 from qfield_testbed.spec import DeploymentSpec
 from qfield_testbed.suggest.detect import detect, repository_name
-from qfield_testbed.suggest.propose import deployment_name, propose
+from qfield_testbed.suggest.propose import compose, deployment_name, propose
+from qfield_testbed.words import Words, is_word, parse_words
 from tests.unit.test_cli_deployment import invoke, isolate
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "repos"
@@ -119,6 +122,8 @@ def testbed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: FakeRunner)
         runner.reply_when(
             lambda a, repo=repo: a[:3] == ("git", "ls-remote", "--tags") and a[-1].endswith(repo), stdout=lines
         )
+    head = f"ref: refs/heads/main\tHEAD\n{'a' * 40}\tHEAD\n"
+    runner.reply_when(lambda a: a[:3] == ("git", "ls-remote", "--symref") and a[-2].endswith("qfieldsync"), stdout=head)
     return testbed
 
 
@@ -147,7 +152,15 @@ def test_qfieldcloud_checkout_with_needs(testbed: Testbed, tmp_path: Path) -> No
 
 def test_master_instead_of_releases(testbed: Testbed, tmp_path: Path) -> None:
     _, proposal = _propose(testbed, tmp_path, "qfieldsync", "master")
+    # every component, this checkout included: the branch each repository calls its default
     assert proposal.spec["qfieldcloud"] == {"version": "git:master"}
+    assert proposal.spec["qfieldsync"] == {"version": "git:main"}
+    assert any("detected but not deployed" in note for note in proposal.notes)
+    with pytest.raises(UsageError, match="exclude each other"):
+        _propose(testbed, tmp_path / "both", "qfieldsync", "master", "release")
+    _, apps = _propose(testbed, tmp_path / "apps", "qfield", "master", "desktop")
+    assert apps.spec["qfield-android"] == {"version": "artifact:master"}
+    assert apps.spec["qfield-desktop"] == {"version": "release:v4.4.0"}  # its only source
 
 
 def test_qfield_checkout_builds_or_falls_back_to_the_ci_artifact(testbed: Testbed, tmp_path: Path) -> None:
@@ -166,8 +179,9 @@ def test_release_instead_of_building_the_qfield_checkout(testbed: Testbed, tmp_p
     _, proposal = _propose(testbed, tmp_path, "qfield", "release")
     assert proposal.spec["qfield-android"] == {"version": "release:v4.4.0"}
     assert proposal.spec["qfieldcloud"] == {"version": "release:v26.29"}
-    _, ignored = _propose(testbed, tmp_path / "sync", "qfieldsync", "release")
-    assert any("only changes a QField checkout" in note for note in ignored.notes)
+    _, released = _propose(testbed, tmp_path / "sync", "qfieldsync", "release")
+    assert released.spec["qfieldsync"] == {"version": "release:v4.23.3"}
+    assert any("detected but not deployed" in note for note in released.notes)
 
 
 def test_no_kvm_no_android(testbed: Testbed, tmp_path: Path) -> None:
@@ -199,8 +213,113 @@ def test_no_release_reachable_falls_back_to_master(testbed: Testbed, tmp_path: P
     assert any("no release" in note for note in proposal.notes)
 
 
+# --- specs from words -------------------------------------------------------------------------------------------
+
+
+def _compose(testbed: Testbed, *words: str, root: Path | None = None, base: str = "") -> dict[str, object]:
+    """The versions (and options) of the components that ``words`` give, in ``root`` when it is a checkout."""
+    detection = detect(SubprocessRunner(), root) if root else None
+    draft = compose(
+        testbed,
+        base=yaml.safe_load(base) if base else None,
+        words=parse_words(words),
+        detection=detection,
+        directory=root,
+    )
+    DeploymentSpec.from_mapping({"name": "x", **draft.spec})
+    return {
+        name: component["version"] if list(component) == ["version"] else component
+        for name, component in draft.spec.items()
+    }
+
+
+@pytest.fixture
+def host_qgis(monkeypatch: pytest.MonkeyPatch) -> dict[str, Capability]:
+    matrix = _matrix()
+    monkeypatch.setattr("qfield_testbed.suggest.propose.run_checks", lambda _testbed: [])
+    monkeypatch.setattr("qfield_testbed.suggest.propose.capabilities", lambda _checks: matrix)
+    return matrix
+
+
+@pytest.mark.usefixtures("host_qgis")
+def test_words_and_the_detected_checkout(testbed: Testbed, tmp_path: Path) -> None:
+    root = _checkout(tmp_path, "qfieldsync")
+    live = f"worktree:{root}"
+    detected = {"qfieldcloud": "release", "qgis": "host", "qfieldsync": live}
+    assert _compose(testbed, root=root) == detected
+    assert _compose(testbed, "qfieldcloud=git", root=root) == {**detected, "qfieldcloud": "git"}
+    assert _compose(testbed, "qfieldsync=.", root=root) == {**detected, "qfieldsync": str(root)}
+    assert _compose(testbed, "qfieldsync=git:v4.22.3", root=root) == {**detected, "qfieldsync": "git:v4.22.3"}
+    assert _compose(testbed, "release", root=root) == {**detected, "qfieldsync": "release"}
+    assert _compose(testbed, "git", "qfieldsync=.", root=root) == {
+        "qfieldcloud": "git",
+        "qgis": "host",
+        "qfieldsync": str(root),
+    }
+
+
+@pytest.mark.usefixtures("host_qgis")
+def test_words_without_a_checkout(testbed: Testbed) -> None:
+    assert _compose(testbed, "release") == {"qfieldcloud": "release", "qgis": "host", "qfieldsync": "release"}
+    assert _compose(testbed, "qfieldsync=git") == {"qfieldcloud": "release", "qgis": "host", "qfieldsync": "git"}
+    assert _compose(testbed, "qfield-android=git") == {"qfieldcloud": "release", "qfield-android": "git"}
+    assert _compose(testbed, "qfieldcloud.tls=true", "qfieldcloud.worker_replicas=2") == {
+        "qfieldcloud": {"version": "release", "tls": True, "worker_replicas": 2}
+    }
+    assert compose(testbed).spec == {}
+
+
+def test_words_change_a_spec_file(testbed: Testbed) -> None:
+    base = "qfieldcloud: {version: {kind: git, ref: x}, tls: true}\nqgis: {version: host}\nqfield-android:\n"
+    assert _compose(testbed, "qfieldcloud=release:v26.28", base=base) == {
+        "qfieldcloud": {"version": "release:v26.28", "tls": True},
+        "qgis": "host",
+    }
+    assert _compose(testbed, "git", base=base)["qfieldcloud"] == {"version": "git", "tls": True}
+    with pytest.raises(SpecError, match="not a mapping"):
+        _compose(testbed, "qgis.platform=xcb", base="qgis: 3\n")
+
+
+def test_a_plugin_checkout_keeps_its_plugin(testbed: Testbed, tmp_path: Path, host_qgis: dict[str, Capability]) -> None:
+    root = _checkout(tmp_path, "qgis-plugin", "https://github.com/opengisch/qgis-swiss-locator")
+    plugins = [{"path": str(root / "swiss_locator")}]
+    assert _compose(testbed, "release", root=root) == {"qgis": {"version": "host", "plugins": plugins}}
+    host_qgis["qgis:host"] = host_qgis["qgis:docker"] = Capability(False, ["qgis"], [])
+    # a word names the QGIS: this host is not asked for one
+    assert _compose(testbed, "qgis=docker:ltr", root=root) == {"qgis": {"plugins": plugins, "version": "docker:ltr"}}
+    with pytest.raises(PrerequisiteMissingError, match="cannot run QGIS"):
+        _compose(testbed, root=root)
+
+
 @pytest.mark.parametrize(
-    ("folder", "name"), [("qfieldsync-fix-cloud-rm-806", "qfieldsync-fix-cloud"), ("2026_Work", "d-2026-work")]
+    ("words", "message", "hint"),
+    [
+        (["nonsense"], "'nonsense' is not a word", "component=version"),
+        (["=x"], "'=x' is not a word", "component=version"),
+        (["release", "git"], "both given", "qfieldsync=git"),
+        (["qfieldsink=git"], "unknown component 'qfieldsink'", "qfieldsync"),
+        (["qfieldsink.repo=git"], "unknown component 'qfieldsink'", "qfieldsync"),
+        (["name=x"], "unknown component 'name'", "first argument"),
+        (["qfieldsync="], "no version given", "qfieldsync=release"),
+        (["qgis.env={a"], "not a YAML value", "spec"),
+    ],
+)
+def test_words_that_cannot_be_read(words: list[str], message: str, hint: str) -> None:
+    with pytest.raises(UsageError, match=re.escape(message)) as refused:
+        parse_words(words)
+    assert hint in (refused.value.hint or "spec")
+
+
+def test_words_are_typed() -> None:
+    words = parse_words(["description=a try", "qfieldsync.version=git", "qfieldsync.remember_me=false", "release"])
+    assert words == Words({"qfieldsync": "git"}, {"description": "a try", "qfieldsync.remember_me": False}, "release")
+    assert not parse_words([])
+    assert [text for text in ("fix", "auto", "git", "qgis=host") if is_word(text)] == ["git", "qgis=host"]
+
+
+@pytest.mark.parametrize(
+    ("folder", "name"),
+    [("qfieldsync-fix-cloud-rm-806", "qfieldsync-fix-cloud"), ("2026_Work", "d-2026-work"), ("release", "d-release")],
 )
 def test_deployment_names(folder: str, name: str) -> None:
     assert deployment_name(Path(folder)) == name

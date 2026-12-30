@@ -16,6 +16,11 @@ from qfield_testbed.suggest.propose import NEEDS, Proposal
 
 app = typer.Typer(no_args_is_help=True)
 
+NEED_HELP = (
+    f"Also wanted, repeatable: {', '.join(NEEDS)}. `release` and `master` take every component, this checkout "
+    "included, from its latest release or its default branch"
+)
+
 
 @app.command()
 def example(minimal: Annotated[bool, typer.Option("--minimal", help="The smallest useful spec")] = False) -> None:
@@ -36,7 +41,7 @@ def schema(
 @app.command()
 def suggest(
     path: Annotated[Path, typer.Option("--path", "-p", help="The checkout to put live")] = Path(),
-    need: Annotated[list[str], typer.Option("--need", help=f"Also wanted, repeatable: {', '.join(NEEDS)}")] = [],  # noqa: B006
+    need: Annotated[list[str], typer.Option("--need", help=NEED_HELP)] = [],  # noqa: B006
     output: Annotated[Path | None, typer.Option("--output", "-o", help="Write the proposed spec there")] = None,
 ) -> None:
     """Propose a spec for a QFieldCloud, QFieldSync, QField or QGIS plugin checkout (applied by `ensure`)."""

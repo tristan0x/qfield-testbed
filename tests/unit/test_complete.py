@@ -141,7 +141,10 @@ def test_the_checkout_and_other_directories(tmp_path: Path, monkeypatch: pytest.
 @pytest.mark.parametrize(
     ("typed", "proposed"),
     [
-        (["qfieldc"], ["qfieldcloud="]),
+        # never a single proposal that ends with `=` or `:`: bash would add a space after it
+        (["qfield-d"], ["qfield-desktop=", "qfield-desktop=release"]),
+        (["qfieldcloud.w"], ["qfieldcloud.worker_replicas=", "qfieldcloud.worker_replicas=VALUE"]),
+        (["qfield-ios", "="], ["build:", "build:VALUE"]),
         (["qfieldcloud", "="], [".", "git", "git:fix", "git:master", "release", "release:v26.28", "release:v26.9"]),
         (["qfieldcloud", "=", "rel"], ["release", "release:v26.28", "release:v26.9"]),
         (["qfieldcloud", "=", "git", ":", "ma"], ["master"]),
@@ -153,6 +156,17 @@ def test_bash_cuts_words_at_equals_and_colon(typed: list[str], proposed: list[st
     env = {"_QFT_COMPLETE": "complete_bash", "COMP_WORDS": " ".join(line), "COMP_CWORD": str(len(line) - 1)}
     result = CliRunner().invoke(app, [], prog_name="qft", env=env)
     assert sorted(result.output.split()) == proposed
+
+
+@pytest.mark.usefixtures("mirror")
+def test_bash_new_word_after_equals_and_a_space() -> None:
+    env = {
+        "_QFT_COMPLETE": "complete_bash",
+        "COMP_WORDS": "qft deployment ensure fix qfieldcloud = ",
+        "COMP_CWORD": "6",
+    }
+    result = CliRunner().invoke(app, [], prog_name="qft", env=env)
+    assert "qfieldsync=" in result.output.split()  # words, not versions of qfieldcloud
 
 
 @pytest.mark.usefixtures("testbed")

@@ -122,12 +122,17 @@ def topics(_ctx: typer.Context, _incomplete: str) -> Proposals:
 # --- words -----------------------------------------------------------------------------------------------------
 
 
+def _in_bash() -> bool:
+    return os.environ.get("_QFT_COMPLETE") == "complete_bash"
+
+
 def _cut_by_bash(incomplete: str) -> str:
     """What bash cut from the front of the word being typed: it splits words at `=` and `:` (COMP_WORDBREAKS)."""
-    if os.environ.get("_QFT_COMPLETE") != "complete_bash":
+    if not _in_bash():
         return ""
-    typed = os.environ["COMP_WORDS"].split()[: int(os.environ["COMP_CWORD"]) + 1]
-    if not typed or (not incomplete and typed[-1] != "="):  # a new word
+    current = int(os.environ["COMP_CWORD"])
+    typed = os.environ["COMP_WORDS"].split()[: current + 1]
+    if len(typed) <= current:  # the current word is empty, and `split` dropped it: a new word
         return ""
     start = len(typed) - 1
     while start > 0 and (typed[start] in _BREAKS or typed[start - 1] in _BREAKS):
@@ -142,9 +147,14 @@ _BREAKS = ("=", ":")
 def words(_ctx: typer.Context, incomplete: str) -> Proposals:
     """In two steps: what to set, up to its `=`, then the values it takes."""
     cut = _cut_by_bash(incomplete)
-    for value, text in _words(cut + incomplete):
-        if value.startswith(cut):
-            yield value.removeprefix(cut), text
+    proposals = [(value, text) for value, text in _words(cut + incomplete) if value.startswith(cut + incomplete)]
+    if _in_bash() and len(proposals) == 1 and proposals[0][0].endswith(_BREAKS):
+        # bash adds a space after a single proposal, but a value comes next: with more, it stops at what they share
+        only = proposals[0][0]
+        values = [(value, text) for value, text in _words(only) if value.startswith(only) and value != only]
+        proposals += values or [(f"{only}VALUE", "")]
+    for value, text in proposals:
+        yield value.removeprefix(cut), text
 
 
 def _words(incomplete: str) -> Proposals:

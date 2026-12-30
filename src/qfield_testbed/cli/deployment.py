@@ -21,6 +21,7 @@ from qfield_testbed.cli._console import (
     styled_status,
     warn,
 )
+from qfield_testbed.cli._examples import examples
 from qfield_testbed.components.qgis import qt_platform
 from qfield_testbed.deployment import DeploymentInfo, DeploymentSummary, Testbed, parse_ttl
 from qfield_testbed.durations import parse_duration
@@ -98,7 +99,12 @@ def _prepare(testbed: Testbed, request: SpecRequest) -> PreparedSpec:
     return prepared
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("register now, start later", "qft deployment add fix qfieldsync=. && qft deployment start fix"),
+        ("from a spec file, started", "qft deployment add -f spec.yaml --start"),
+    )
+)
 def add(
     name: OptionalNameArg = None,
     words: WordsArg = None,
@@ -130,7 +136,21 @@ def add(
         emit(deployment.info(), human=lambda: console.print(f"Next: [bold]qft deployment start {spec.name}[/]"))
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("this QFieldSync checkout live, the rest from the latest releases", "qft deployment ensure fix qfieldsync=."),
+        ("the default branch of QFieldSync, to compare", "qft deployment ensure ref qfieldsync=git --no-detect"),
+        ("a tag, a branch or a commit", "qft deployment ensure old qfieldsync=git:v4.22.3"),
+        ("every component from its latest release", "qft deployment ensure rel release"),
+        ("with options", "qft deployment ensure big qfieldsync=. qfieldcloud.tls=true qfieldcloud.worker_replicas=2"),
+        (
+            "a spec file, one value changed; the name comes from the file",
+            "qft deployment ensure -f spec.yaml qfieldcloud.worker_replicas=2",
+        ),
+        ("named after its spec: one deployment per spec", "qft deployment ensure auto qfieldsync=."),
+        ("reuse an existing deployment as it is", "qft deployment ensure fix"),
+    )
+)
 def ensure(
     name: OptionalNameArg = None,
     words: WordsArg = None,
@@ -173,7 +193,12 @@ def ensure(
     emit(data, human=lambda: _print_show(data))
 
 
-@app.command("list")
+@app.command(
+    "list",
+    epilog=examples(
+        ("every deployment", "qft deployment list"), ("those of agents only", "qft deployment list --owner agent")
+    ),
+)
 def list_(
     agent_session: Annotated[
         str | None, typer.Option("--agent-session", help="Only the deployments of this agent session")
@@ -224,7 +249,12 @@ def _print_show(info: DeploymentInfo) -> None:
                 console.print(f"  {key}: {value}")
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("URLs, test account and versions", "qft deployment show fix"),
+        ("as data, for a script", "qft --json deployment show fix"),
+    )
+)
 def show(name: NameArg, json_: Annotated[bool, typer.Option("--json", help="Same as `qft --json`")] = False) -> None:
     """Show URLs, ports, credentials, revisions and status of a deployment."""
     if json_:
@@ -233,7 +263,12 @@ def show(name: NameArg, json_: Annotated[bool, typer.Option("--json", help="Same
     emit(info, human=lambda: _print_show(info))
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("start, or fail after ten minutes", "qft deployment start fix --timeout 10m"),
+        ("one component only", "qft deployment start fix --component qfieldcloud"),
+    )
+)
 def start(name: NameArg, component: ComponentOpt = None, timeout: TimeoutOpt = None) -> None:
     """Materialize and start the components, then wire them together."""
     info = service.deployment_start(name, component=component, timeout=timeout)
@@ -241,7 +276,7 @@ def start(name: NameArg, component: ComponentOpt = None, timeout: TimeoutOpt = N
     emit(info, human=lambda: _print_show(info))
 
 
-@app.command()
+@app.command(epilog=examples(("free the memory, keep the data", "qft deployment stop fix")))
 def stop(name: NameArg, component: ComponentOpt = None, force: ForceOpt = False) -> None:
     """Stop the components; data and containers are kept for the next start."""
     info = service.deployment_stop(name, component=component, force=force)
@@ -249,7 +284,11 @@ def stop(name: NameArg, component: ComponentOpt = None, force: ForceOpt = False)
     emit(info, human=lambda: None)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("take a change of the QFieldCloud checkout into account", "qft deployment restart fix --component qfieldcloud")
+    )
+)
 def restart(name: NameArg, component: ComponentOpt = None, timeout: TimeoutOpt = None, force: ForceOpt = False) -> None:
     """Stop then start."""
     info = service.deployment_restart(name, component=component, timeout=timeout, force=force)
@@ -257,7 +296,11 @@ def restart(name: NameArg, component: ComponentOpt = None, timeout: TimeoutOpt =
     emit(info, human=lambda: None)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("three more days", "qft deployment keep fix --ttl 3d"), ("for good", "qft deployment keep fix --ttl none")
+    )
+)
 def keep(
     name: NameArg,
     ttl: Annotated[str, typer.Option("--ttl", help="New TTL from now, e.g. 8h, 3d, or none to keep it for good")],
@@ -270,7 +313,12 @@ def keep(
     emit(summary, human=lambda: None)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("one deployment", "qft deployment remove fix"),
+        ("several, without a question", "qft deployment remove fix ref --yes"),
+    )
+)
 def remove(
     names: Annotated[list[str], typer.Argument(metavar="NAME...", help="Deployment names", show_default=False)],
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation")] = False,
@@ -297,7 +345,12 @@ def remove(
     emit(removed[0] if len(names) == 1 else service.RemovedList(deployments=removed), human=lambda: None)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("the last lines of every component", "qft deployment logs fix"),
+        ("follow the QFieldCloud worker", "qft deployment logs fix --service worker_wrapper --follow"),
+    )
+)
 def logs(
     name: NameArg,
     *,
@@ -318,7 +371,12 @@ def logs(
     emit(logs_, human=lambda: None)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("QGIS, with the profile of the deployment", "qft deployment launch fix qgis"),
+        ("the screen of the Android emulator", "qft deployment launch fix android"),
+    )
+)
 def launch(
     name: NameArg,
     target: Annotated[str, typer.Argument(help="qgis | android | ios | qfield-desktop", show_default=False)],
@@ -344,7 +402,16 @@ def launch(
     emit({"launcher": str(launcher), "exit_code": completed.returncode}, human=lambda: None)
 
 
-@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+@app.command(
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+    epilog=examples(
+        ("a check script in the QGIS of the deployment", "qft deployment run fix -- qgis --code ./check.py"),
+        (
+            "a test suite against its QFieldCloud, for ten minutes at most",
+            "qft deployment run fix --timeout 10m -- pytest tests",
+        ),
+    ),
+)
 def run(
     ctx: typer.Context,
     name: NameArg,
@@ -364,7 +431,12 @@ def run(
         raise typer.Exit(result.exit_code or 0)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("in the current shell", 'eval "$(qft deployment env fix)"'),
+        ("in a file", "qft deployment env fix --format dotenv > .env"),
+    )
+)
 def env(
     name: NameArg,
     fmt: Annotated[

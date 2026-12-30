@@ -4,7 +4,7 @@ A QFieldSync checkout runs inside QGIS with an isolated profile, connected to a 
 
 ```sh
 qft --json spec suggest --path . --output /tmp/qft-SESSION/spec.yaml   # qfieldsync: worktree:<checkout>, qgis: host, qfieldcloud: latest release
-qft --json deployment ensure /tmp/qft-SESSION/spec.yaml --timeout 20m
+qft --json deployment ensure -f /tmp/qft-SESSION/spec.yaml --timeout 20m
 ```
 
 - `worktree:` symlinks the plugin folder into the profile: edits are live **after a QGIS restart**. A headless

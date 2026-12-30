@@ -9,9 +9,15 @@ from rich.table import Table
 
 from qfield_testbed import service
 from qfield_testbed.cli._console import console, emit
+from qfield_testbed.cli._examples import examples
 from qfield_testbed.config import GlobalConfig
 from qfield_testbed.deployment import Testbed
 from qfield_testbed.doctor import Capability, Check, HostFacts
+
+EXAMPLES = examples(
+    ("what this host can run", "qft doctor"),
+    ("fail unless it can run QField on Android", "qft doctor --require qfield-android"),
+)
 
 
 def doctor(

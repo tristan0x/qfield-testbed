@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 
 from qfield_testbed.caller import CALLER
+from qfield_testbed.cli._examples import examples
 from qfield_testbed.errors import PrerequisiteMissingError
 
 app = typer.Typer(no_args_is_help=True)
@@ -14,7 +15,12 @@ app = typer.Typer(no_args_is_help=True)
 INSTALL_HINT = "uv tool install 'qfield-testbed[mcp] @ git+https://github.com/tristan0x/qfield-testbed@v0.2.0'"
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("register the server in Claude Code", "claude mcp add qfield-testbed -- qft mcp serve"),
+        ("also let clients run commands on this host", "qft mcp serve --allow-run"),
+    )
+)
 def serve(
     allow_run: Annotated[
         bool, typer.Option("--allow-run", help="Offer deployment_run, which runs commands on this host")

@@ -13,7 +13,7 @@
 1. `qft --json doctor`: the host can run QFieldCloud and QGIS.
 2. `qft --json spec suggest --path .`: QFieldCloud at its latest release, QGIS, and this checkout as
    `qfieldsync: worktree:.`, live.
-3. `qft --json deployment ensure SPEC`: the deployment is created, started and healthy.
+3. `qft --json deployment ensure NAME`: the deployment is created, started and healthy.
 4. The agent writes a PyQGIS script in the deployment's `scratch/` directory and runs it with
    `qft --json deployment run NAME -- LAUNCHER --code SCRIPT`: log in with the test account, list the projects.
 5. `qft --json deployment remove NAME --yes`.

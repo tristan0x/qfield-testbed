@@ -12,7 +12,7 @@ and about 10 GB.
 
 1. `qft --json spec suggest --path .`: QFieldCloud built from this checkout (`git:`), its worker, a released
    QFieldSync.
-2. `qft --json deployment ensure SPEC`: images built, stack started and healthy.
+2. `qft --json deployment ensure NAME`: images built, stack started and healthy.
 3. The agent creates a project through the QFieldCloud API with the test account and asks for its packaging.
 4. `qft --json deployment logs NAME --service worker_wrapper` returns what the worker logged for that job.
 5. `qft --json deployment remove NAME --yes`.

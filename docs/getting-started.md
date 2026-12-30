@@ -128,7 +128,7 @@ its git remote; check the proposal before using it.
 
 ## From a script or an agent: `ensure`
 
-`qft deployment ensure SPEC` makes sure a deployment of that spec exists and is ready, and returns it: it creates
+`qft deployment ensure NAME` makes sure a deployment of that name exists and is ready, and returns it: it creates
 and starts it the first time, reuses it afterwards (starting it if it was stopped), so a script can call it at
 every run.
 

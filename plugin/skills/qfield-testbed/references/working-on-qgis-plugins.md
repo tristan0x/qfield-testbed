@@ -5,7 +5,7 @@ from its folder into an isolated QGIS profile; the user's own QGIS profile is ne
 
 ```sh
 qft --json spec suggest --path . [--need sync] --output /tmp/qft-SESSION/spec.yaml   # qgis: {version: host, plugins: [{path: …}]}
-qft --json deployment ensure /tmp/qft-SESSION/spec.yaml --timeout 15m
+qft --json deployment ensure -f /tmp/qft-SESSION/spec.yaml --timeout 15m
 ```
 
 - `--need sync` adds QFieldCloud and QFieldSync, for plugins that work with QField projects.

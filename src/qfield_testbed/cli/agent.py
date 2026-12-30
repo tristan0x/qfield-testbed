@@ -9,6 +9,7 @@ import typer
 
 from qfield_testbed.agent_install import InstallPlan, Scope, install, plan_install
 from qfield_testbed.cli._console import confirm, console, emit, ok
+from qfield_testbed.cli._examples import examples
 from qfield_testbed.errors import RefusedError
 
 app = typer.Typer(no_args_is_help=True)
@@ -16,7 +17,13 @@ app = typer.Typer(no_args_is_help=True)
 PLUGIN_ROUTE = "/plugin install qfield-testbed --marketplace tristan0x/qfield-testbed"
 
 
-@app.command("install")
+@app.command(
+    "install",
+    epilog=examples(
+        ("for every project of this account", "qft agent install"),
+        ("for this project only, after a look at what is written", "qft agent install --scope project --dry-run"),
+    ),
+)
 def install_(
     scope: Annotated[Scope, typer.Option("--scope", help="user: ~/.claude/skills, project: ./.claude/skills")] = "user",
     dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="Show what would be written")] = False,

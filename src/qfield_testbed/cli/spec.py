@@ -10,6 +10,7 @@ import typer
 from qfield_testbed import service
 from qfield_testbed.bisect.scenario import BisectScenario, scenario_json_schema
 from qfield_testbed.cli._console import console, emit, ok, warn
+from qfield_testbed.cli._examples import examples
 from qfield_testbed.errors import UsageError
 from qfield_testbed.spec import EXAMPLE_FULL, EXAMPLE_MINIMAL, DeploymentSpec, spec_json_schema
 from qfield_testbed.suggest.propose import NEEDS, Proposal
@@ -22,14 +23,19 @@ NEED_HELP = (
 )
 
 
-@app.command()
+@app.command(epilog=examples(("start a spec file from the smallest example", "qft spec example --minimal > spec.yaml")))
 def example(minimal: Annotated[bool, typer.Option("--minimal", help="The smallest useful spec")] = False) -> None:
     """Print an example deployment spec to start from."""
     text = EXAMPLE_MINIMAL if minimal else EXAMPLE_FULL
     emit({"yaml": text}, human=lambda: console.print(text, markup=False, highlight=False, end=""))
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("for the completion of an editor", "qft spec schema > spec.schema.json"),
+        ("the schema of bisect scenarios", "qft spec schema --scenario"),
+    )
+)
 def schema(
     scenario: Annotated[bool, typer.Option("--scenario", help="The schema of bisect scenarios instead")] = False,
 ) -> None:
@@ -38,7 +44,12 @@ def schema(
     emit({"schema": document}, human=lambda: sys.stdout.write(json.dumps(document, indent=2) + "\n"))
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("for the checkout in the current directory", "qft spec suggest"),
+        ("with QField on Android, to a file", "qft spec suggest --need android --output spec.yaml"),
+    )
+)
 def suggest(
     path: Annotated[Path, typer.Option("--path", "-p", help="The checkout to put live")] = Path(),
     need: Annotated[list[str], typer.Option("--need", help=NEED_HELP)] = [],  # noqa: B006
@@ -62,7 +73,12 @@ def _print_proposal(proposal: Proposal) -> None:
     sys.stdout.write("\n".join([*comments, ""]) + proposal.spec_yaml)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("a deployment spec", "qft spec validate spec.yaml"),
+        ("a bisect scenario", "qft spec validate --scenario scenario.yaml"),
+    )
+)
 def validate(
     spec_file: Annotated[Path, typer.Argument(help="Spec (YAML); `-` reads stdin", show_default=False)],
     scenario: Annotated[

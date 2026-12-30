@@ -20,7 +20,10 @@ from typer.main import get_command
 
 from qfield_testbed.cli import app
 from qfield_testbed.docs import read
-from qfield_testbed.errors import NotFoundError
+from qfield_testbed.errors import NotFoundError, UsageError
+from qfield_testbed.spec import NAME_PATTERN
+from qfield_testbed.words import is_word, parse_words
+from tests.unit.test_cli_deployment import invoke
 
 REPO = Path(__file__).parents[2]
 SKILL = REPO / "plugin" / "skills" / "qfield-testbed"
@@ -85,6 +88,8 @@ def _tokens(text: str) -> Iterator[str]:
         if raw in _STOP:
             return
         token = raw.rstrip(")\"'`,.:") if closed else raw.rstrip(")`,.:")
+        if token.endswith("=") and raw.startswith(f"{token}."):  # `qfieldsync=.`: this dot is the current directory
+            token += "."
         if token:
             yield token
         if token != raw and (closed or raw.endswith(")")):  # the closing quote or parenthesis ends the command
@@ -135,12 +140,44 @@ def check(quote: Quote, root: Any) -> list[str]:
             path.append(names[0])
             continue
         positional.append(token)
+    # the value of an unknown option would be taken for an argument
+    return problems or [f"{quote} — {problem}" for problem in _arguments(path, positional)]
+
+
+def _arguments(path: list[str], positional: list[str]) -> Iterator[str]:
+    if path in (["qft", "deployment", "ensure"], ["qft", "deployment", "add"]):
+        yield from _deployed(positional)
     if path == ["qft", "docs"] and positional and not _placeholder(positional[0]):
         try:
             read(positional[0])
         except NotFoundError:
-            problems.append(f"{quote} — no documentation topic `{positional[0]}`")
-    return problems
+            yield f"no documentation topic `{positional[0]}`"
+
+
+def _deployed(positional: list[str]) -> Iterator[str]:
+    """What is wrong with the name and the words of `ensure` and `add`: a spec file, a word that cannot be read."""
+    for index, token in enumerate(positional):
+        if token.strip("[]") == "SPEC" or token.endswith((".yaml", ".yml")):
+            yield f"the spec file {token} goes after -f"
+        elif _placeholder(token) and "=" not in token:
+            continue
+        elif index == 0 and not is_word(token):
+            if not NAME_PATTERN.match(token):
+                yield f"{token} is not a deployment name"
+        else:
+            try:
+                parse_words([token])
+            except UsageError as exc:
+                yield exc.message
+
+
+def _epilogs(command: Any, *path: str) -> Iterator[tuple[tuple[str, ...], str]]:
+    """The *Examples* of every command under ``command``."""
+    if hasattr(command, "commands"):
+        for name, sub in command.commands.items():
+            yield from _epilogs(sub, *path, name)
+    else:
+        yield path, command.epilog or ""
 
 
 def _quote(text: str) -> Quote:
@@ -171,15 +208,42 @@ def test_every_quoted_command_exists() -> None:
     assert not problems, "\n".join(problems)
 
 
+def test_every_command_has_examples_that_exist() -> None:
+    root = get_command(app)
+    problems: list[str] = []
+    for path, epilog in _epilogs(root):
+        lines = epilog.splitlines()
+        assert lines[0] == "[bold]Examples[/]", path
+        assert all(comment.startswith("[dim]# ") for comment in lines[1::2]), path
+        for line in lines[2::2]:
+            assert " ".join(("qft", *path)) in line.replace("--json ", ""), line  # it shows this command
+            problems += [
+                problem
+                for match in _QFT.finditer(line)
+                for problem in check(Quote(REPO / "README.md", 1, line[match.start() :]), root)
+            ]
+    assert not problems, "\n".join(problems)
+
+
+def test_examples_are_printed_one_per_line() -> None:
+    lines = [line.strip() for line in invoke(["deployment", "remove", "--help"]).output.splitlines()]
+    at = lines.index("Examples")
+    assert lines[at + 1 : at + 3] == ["# one deployment", "qft deployment remove fix"]
+
+
 @pytest.mark.parametrize(
     ("text", "problem"),
     [
-        ("qft --json deployment ensure SPEC --timout 20m", "unknown option --timout"),
+        ("qft --json deployment ensure NAME --timout 20m", "unknown option --timout"),
         ("qft deployment ensur SPEC", "unknown command `qft deployment ensur`"),
         ("qft deployment list|shw NAME", "unknown command `qft deployment shw`"),
         ("qft docs specification", "no documentation topic `specification`"),
         ("qft gc [--expird] [--dry-run]", "unknown option --expird"),
-        ('qft deployment ensure "$TMPDIR/spec.yaml" --wait 20m', "unknown option --wait"),
+        ('qft deployment ensure -f "$TMPDIR/spec.yaml" --wait 20m', "unknown option --wait"),
+        ("qft --json deployment ensure SPEC", "the spec file SPEC goes after -f"),
+        ("qft deployment add examples/minimal.yaml --start", "goes after -f"),
+        ("qft deployment ensure Fix_1 release", "Fix_1 is not a deployment name"),
+        ("qft deployment ensure fix qfieldsink=git", "unknown component 'qfieldsink'"),
         ('eval "$(qft deployment envv NAME)"', "unknown command `qft deployment envv`"),
     ],
 )
@@ -194,6 +258,8 @@ def test_the_check_catches_drift(text: str, problem: str) -> None:
     [
         "qft --json --agent-session ID deployment run NAME --timeout 10m -- CMD --not-an-option",
         "qft deployment logs NAME --tail 100 [--component C] [--service worker_wrapper]",
+        "qft deployment ensure NAME [WORD…] [-f SPEC] [--replace]",
+        "qft deployment ensure fix qfieldsync=. qfieldcloud.tls=true release",
         "qft deployment env NAME --format shell|dotenv|json",
         "qft docs components/qgis",
         'eval "$(qft deployment env NAME)"',

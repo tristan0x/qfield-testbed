@@ -14,6 +14,7 @@ from qfield_testbed.bisect.scenario import EXAMPLE_SCENARIO, BisectScenario
 from qfield_testbed.bisect.session import BisectSession, SessionStatus
 from qfield_testbed.cli import _console
 from qfield_testbed.cli._console import confirm, console, emit, ok, set_json_output, warn
+from qfield_testbed.cli._examples import examples
 from qfield_testbed.deployment import Testbed
 from qfield_testbed.errors import NotFoundError
 
@@ -50,7 +51,7 @@ def _print_result(session: BisectSession) -> None:
     console.print(f"  {info['tested']} tested, {info['skipped']} skipped — report: {session.directory / 'report.md'}")
 
 
-@app.command()
+@app.command(epilog=examples(("start a scenario file from the example", "qft bisect example > scenario.yaml")))
 def example() -> None:
     """Print an example scenario to start from."""
     emit(
@@ -58,7 +59,12 @@ def example() -> None:
     )
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("resolve the candidates of a scenario", "qft bisect start scenario.yaml"),
+        ("and search right away, under another session name", "qft bisect start scenario.yaml --session hunt --run"),
+    )
+)
 def start(
     scenario_file: Annotated[Path, typer.Argument(help="Scenario (YAML)", show_default=False)],
     session: Annotated[
@@ -82,7 +88,12 @@ def start(
         )
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("search until the first bad candidate is known", "qft bisect run"),
+        ("the same for one of several sessions", "qft bisect run hunt"),
+    )
+)
 def run(session: SessionArg = None) -> None:
     """Swap, test and record candidates until the first bad one is known (resumes where it stopped)."""
     current = _session(Testbed(), session)
@@ -108,7 +119,15 @@ def run(session: SessionArg = None) -> None:
     emit(summary, human=lambda: _print_result(current))
 
 
-@app.command("next")
+@app.command(
+    "next",
+    epilog=examples(
+        (
+            "prepare a candidate, look at it, then record a verdict",
+            "qft bisect next && qft deployment launch bs-hunt qgis",
+        )
+    ),
+)
 def next_(session: SessionArg = None) -> None:
     """Prepare the next candidate in the deployment and wait for `qft bisect good|bad|skip`."""
     current = _session(Testbed(), session)
@@ -150,25 +169,30 @@ def _verdict(session: str | None, verdict: Verdict) -> None:
     emit(service.bisect_summary(current), human=human)
 
 
-@app.command()
+@app.command(epilog=examples(("the prepared candidate works", "qft bisect good")))
 def good(session: SessionArg = None) -> None:
     """Record the prepared candidate as good."""
     _verdict(session, Verdict.GOOD)
 
 
-@app.command()
+@app.command(epilog=examples(("the prepared candidate has the bug", "qft bisect bad")))
 def bad(session: SessionArg = None) -> None:
     """Record the prepared candidate as bad."""
     _verdict(session, Verdict.BAD)
 
 
-@app.command()
+@app.command(epilog=examples(("the prepared candidate cannot be tested", "qft bisect skip")))
 def skip(session: SessionArg = None) -> None:
     """Record the prepared candidate as untestable."""
     _verdict(session, Verdict.SKIP)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("verdicts so far, and the next candidate", "qft bisect status"),
+        ("as data, for a script", "qft --json bisect status hunt"),
+    )
+)
 def status(
     session: SessionArg = None, json_: Annotated[bool, typer.Option("--json", help="Same as `qft --json`")] = False
 ) -> None:
@@ -205,7 +229,7 @@ def _print_status(current: BisectSession, info: dict[str, Any]) -> None:
         _print_result(current)
 
 
-@app.command("list")
+@app.command("list", epilog=examples(("every session and its progress", "qft bisect list")))
 def list_() -> None:
     """List bisect sessions."""
     testbed = Testbed()
@@ -232,7 +256,12 @@ def _print_sessions(sessions: list[dict[str, Any]]) -> None:
     console.print(table)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("the outcome of every step", "qft bisect log"),
+        ("the test output of one candidate", "qft bisect log hunt --index 4"),
+    )
+)
 def log(
     session: SessionArg = None,
     index: Annotated[
@@ -268,7 +297,12 @@ def log(
     emit({"outcomes": outcomes}, human=human)
 
 
-@app.command()
+@app.command(
+    epilog=examples(
+        ("search again, in the same deployment", "qft bisect reset hunt"),
+        ("and from a new deployment", "qft bisect reset hunt --remove-deployment"),
+    )
+)
 def reset(
     session: SessionArg = None,
     remove_deployment: Annotated[
@@ -282,7 +316,9 @@ def reset(
     emit(current.summary(), human=lambda: None)
 
 
-@app.command()
+@app.command(
+    epilog=examples(("delete the session and its deployment, without a question", "qft bisect remove hunt --yes"))
+)
 def remove(
     session: Annotated[str, typer.Argument(show_default=False)],
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation")] = False,

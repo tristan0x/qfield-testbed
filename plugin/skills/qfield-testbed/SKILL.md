@@ -45,7 +45,7 @@ shell, either works; the CLI's `deployment run` has no MCP counterpart unless th
    proposes a deployment with the checkout live (`--need sync|worker|android|tls|desktop|master|release` adds what the
    task needs). Read `data.rationale` and `data.notes`; edit the YAML when the task asks for specific versions
    (`qft docs spec`, `qft spec schema`). `qft --json spec validate FILE` checks an edited spec.
-5. **Deploy** — `qft --json deployment ensure /tmp/qft-SESSION/spec.yaml --timeout 20m` creates and starts it, or
+5. **Deploy** — `qft --json deployment ensure -f /tmp/qft-SESSION/spec.yaml --timeout 20m` creates and starts it, or
    reuses the deployment of the same spec. The first run pulls images and can take several minutes; later ones
    are fast. `ALREADY_EXISTS` means the name holds another spec: read `error.details.diff`, then rename
    (`--name auto`) or, if it is yours, `--replace`.

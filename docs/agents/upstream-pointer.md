@@ -8,5 +8,5 @@ their own `AGENTS.md` or `CLAUDE.md`. They are optional: the Claude Code plugin 
 
 To reproduce a bug or test a change against a real QFieldCloud, QGIS + QFieldSync or QField, use
 [qfield-testbed](https://github.com/tristan0x/qfield-testbed): `qft --json spec suggest --path .` proposes a
-deployment running this checkout live, `qft --json deployment ensure SPEC` starts it (`qft docs` for the rest).
+deployment running this checkout live, `qft --json deployment ensure -f SPEC` starts it (`qft docs` for the rest).
 ```

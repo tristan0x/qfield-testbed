@@ -10,7 +10,7 @@
 qft --json doctor --require qfield-android
 qft --json spec suggest --path . --output /tmp/qft-SESSION/spec.yaml   # qfield-android: build:<checkout> or artifact:<branch>, plus qfieldcloud
 qft --json spec suggest --path . --need release --output /tmp/qft-SESSION/spec.yaml   # QField's latest release instead
-qft --json deployment ensure /tmp/qft-SESSION/spec.yaml --timeout 30m
+qft --json deployment ensure -f /tmp/qft-SESSION/spec.yaml --timeout 30m
 ```
 
 - Version sources: `release:vX.Y.Z` (fast), `artifact:<ref>` (the `android.yml` CI build of a pushed ref; needs

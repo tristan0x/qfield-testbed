@@ -12,7 +12,7 @@
 
 1. `qft --json spec suggest --path . --need release`: the latest QField release on the emulator rather than a
    build of the checkout, next to a QFieldCloud of the same deployment.
-2. `qft --json deployment ensure SPEC`: the emulator boots, the APK is installed and seeded with the
+2. `qft --json deployment ensure NAME`: the emulator boots, the APK is installed and seeded with the
    QFieldCloud URL and the test account.
 3. The agent checks the app with the `adb` command the deployment gives (`data.components.qfield-android.adb`).
 4. It points at the launcher, `qft deployment launch NAME qfield-android`, to watch the emulator.

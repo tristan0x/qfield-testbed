@@ -28,6 +28,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends libxcb-cursor0 
 """
 
 
+def _platform_lines(platform: str) -> list[str]:
+    """Set ``PLATFORM``, the Qt platform unless the caller sets one: the container only reaches X11."""
+    if platform != "session":
+        return [f"PLATFORM={platform}"]
+    return [
+        "PLATFORM=xcb",
+        "# without a display, Qt stops on an error and QGIS never exits",
+        'if [ -z "${DISPLAY:-}${QT_QPA_PLATFORM:-}" ]; then',
+        "  PLATFORM=offscreen",
+        "  echo 'qft: no display: QGIS runs without a window (QT_QPA_PLATFORM=offscreen)' >&2",
+        "fi",
+    ]
+
+
 def mount_roots(paths: Iterable[Path]) -> list[Path]:
     """Deduplicate paths so that nested ones are covered by their ancestor (one bind mount each)."""
     roots: list[Path] = []
@@ -109,11 +123,10 @@ class QgisDockerBackend:
         return self.runner.run(cmd, timeout=timeout).stdout
 
     def launcher_lines(self, profiles_path: Path, env: dict[str, str], platform: str = "session") -> list[str]:
-        default_platform = "xcb" if platform == "session" else platform  # the container only reaches X11
         display_env = {
             "DISPLAY": "${DISPLAY:-}",
             "XAUTHORITY": "${XAUTHORITY:-$HOME/.Xauthority}",
-            "QT_QPA_PLATFORM": f"${{QT_QPA_PLATFORM:-{default_platform}}}",  # `offscreen` for headless `--code` runs
+            "QT_QPA_PLATFORM": "${QT_QPA_PLATFORM:-$PLATFORM}",
             "QT_X11_NO_MITSHM": "1",
             **env,
         }
@@ -128,6 +141,7 @@ class QgisDockerBackend:
             "set -euo pipefail",
             "# a TTY only when there is one (scripts drive QGIS headless with `--code` from a pipe)",
             "TTY_FLAGS=$([ -t 0 ] && echo -it || echo -i)",
+            *_platform_lines(env.get("QT_QPA_PLATFORM", platform)),
             "EXTRA_ARGS=()",
             "# the caller's QFT_* variables and those named in QFT_FORWARD_ENV reach `--code` scripts;",
             "# `-e NAME` lets docker copy each value, so none is written into this file",

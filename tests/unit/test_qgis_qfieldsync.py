@@ -351,7 +351,7 @@ def test_qgis_docker_backend(testbed: Testbed, runner_with_qgis: FakeRunner, tmp
     launcher = Path(info["launcher"]).read_text()
     assert "--network host" in launcher
     assert "qft-qgis:ltr" in launcher
-    assert "QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-xcb}" in launcher
+    assert "QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-$PLATFORM}" in launcher
     assert "--profile default" in launcher
     assert f"-v {plugin_src}:{plugin_src}" in launcher  # the plugin folder is visible at the same path
     assert "/tmp/.X11-unix" in launcher
@@ -815,8 +815,14 @@ def test_qgis_host_launcher_platform(tmp_path: Path, case: tuple[str, dict[str, 
 
 @pytest.mark.parametrize(
     "case",
-    [("session", {}, "xcb"), ("offscreen", {}, "offscreen"), ("xcb", {"QT_QPA_PLATFORM": "offscreen"}, "offscreen")],
-    ids=["session-is-x11", "offscreen", "caller-wins"],
+    [
+        ("session", {"DISPLAY": ":0"}, "xcb"),
+        ("session", {}, "offscreen"),
+        ("offscreen", {"DISPLAY": ":0"}, "offscreen"),
+        ("xcb", {"DISPLAY": ":0", "QT_QPA_PLATFORM": "offscreen"}, "offscreen"),
+        ("session", {"QT_QPA_PLATFORM": "vnc"}, "vnc"),
+    ],
+    ids=["session-is-x11", "session-without-display", "offscreen", "caller-wins", "caller-wins-without-display"],
 )
 def test_qgis_docker_launcher_platform(tmp_path: Path, case: tuple[str, dict[str, str], str]) -> None:
     platform, caller_env, expected = case

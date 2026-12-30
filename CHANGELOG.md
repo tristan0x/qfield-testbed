@@ -40,6 +40,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The Docker QGIS no longer hangs on a host without a display: it runs without a window (#62).
 - A release carries only the wheel and the sdist, not the `.gitignore` that `uv build` leaves in `dist/`.
 
 ## 0.2.0 — 2026-11-04

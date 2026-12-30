@@ -22,7 +22,7 @@ qft deployment run NAME -- qgis --nologo --code ./check.py
 
 `qgis` is the launcher `<deployment>/bin/qgis`, which also works on its own.
 
-- `docker:<tag>`: works as is; the launcher allocates a TTY only when it has one. The script sees the caller's
+- `docker:<tag>`: without `DISPLAY`, QGIS runs with the Qt platform `offscreen`; the launcher allocates a TTY only when it has one. The script sees the caller's
   `QFT_*` variables (`qft deployment run` sets them) and those listed in `QFT_FORWARD_ENV=FOO,BAR`; other
   variables stay outside the container. The container sees your home, the testbed home, the cache, the worktrees,
   the current directory and the directory of the `--code` script, each at its own path. QGIS starts in the current
@@ -41,7 +41,7 @@ the behaviour of dialogs, focus, modality, `showEvent` and native file dialogs:
 
 | `platform` | `host` | `docker:<tag>` |
 |---|---|---|
-| `session` (default) | follows the desktop session (Wayland on recent GNOME and KDE) | `xcb` (the container only reaches X11) |
+| `session` (default) | follows the desktop session (Wayland on recent GNOME and KDE) | `xcb` (the container only reaches X11); `offscreen` without `DISPLAY` |
 | `xcb` | X11, through XWayland on a Wayland desktop | X11 |
 | `wayland` | Wayland | refused |
 | `offscreen` | no window, for scripts | no window, for scripts |

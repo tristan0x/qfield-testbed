@@ -52,7 +52,7 @@ Raising `TestbedError` itself is forbidden (a unit test enforces it).
 | 3 | prerequisite missing (host, configuration, previous step), or a human must act | `PREREQ_MISSING`, `NEEDS_HUMAN` |
 | 4 | resource exhausted: no free slot, port or disk | `RESOURCE_EXHAUSTED` |
 | 5 | not found: deployment, session, ref, path, launcher | `NOT_FOUND` |
-| 6 | timeout: something did not become ready in time | `TIMEOUT` |
+| 6 | timeout: something did not become ready in time, or another command is using the deployment | `TIMEOUT` |
 | 7 | component failure: container unhealthy, wiring, build, external command | `COMPONENT_FAILED` |
 | 8 | refused: confirmation or authorization missing, confirmation declined | `REFUSED` |
 | 130 | interrupted (Ctrl-C), or bisect session stopped by its test or paused by the user | `INTERRUPTED`, `ABORTED` |

@@ -19,6 +19,7 @@ from qfield_testbed.config import GlobalConfig
 from qfield_testbed.deployment import Deployment, Testbed
 from qfield_testbed.errors import (
     ComponentFailureError,
+    DeploymentBusyError,
     HealthTimeoutError,
     MaterializationUnavailableError,
     RefusedError,
@@ -287,6 +288,12 @@ def test_remove_several(testbed: Testbed, monkeypatch: pytest.MonkeyPatch) -> No
     failed = invoke(["deployment", "remove", "c", "d", "--yes"]).exception
     assert isinstance(failed, ComponentFailureError)
     assert failed.details["removed"] == ["c"]
+    monkeypatch.setattr(Deployment, "remove", lambda self: remove(self, lock_timeout=0))
+    testbed.add(DeploymentSpec.from_yaml(SPEC.replace("demo", "c")))
+    with testbed.deployment("d").locked():  # another command starts it
+        busy = invoke(["deployment", "remove", "c", "d", "--yes"]).exception
+    assert isinstance(busy, DeploymentBusyError)
+    assert busy.details["removed"] == ["c"]
     monkeypatch.setattr(Deployment, "remove", remove)
     testbed.add(DeploymentSpec.from_yaml(SPEC.replace("demo", "e")))
     result = invoke(["--json", "deployment", "remove", "d", "e", "--yes"])

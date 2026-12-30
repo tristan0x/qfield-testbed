@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 from pydantic import BaseModel, ConfigDict, Field
 
 from qfield_testbed.cache import Cache
@@ -30,6 +30,7 @@ from qfield_testbed.config import GlobalConfig
 from qfield_testbed.durations import parse_duration
 from qfield_testbed.errors import (
     AlreadyExistsError,
+    DeploymentBusyError,
     NotFoundError,
     RefusedError,
     ResourceExhaustedError,
@@ -460,9 +461,16 @@ class Deployment:
 
     @contextmanager
     def locked(self, timeout: float = 5) -> Iterator[None]:
-        """Hold this deployment's lock (a start holds it throughout); raises `filelock.Timeout` when busy."""
-        with FileLock(self.directory / "deployment.lock", timeout=timeout):
+        """Hold this deployment's lock (a start holds it throughout); raises :class:`DeploymentBusyError` when busy."""
+        lock = FileLock(self.directory / "deployment.lock", timeout=timeout)
+        try:
+            lock.acquire()
+        except Timeout as exc:
+            raise DeploymentBusyError(self.name) from exc
+        try:
             yield
+        finally:
+            lock.release()
 
     def save(self) -> None:
         save_state(self.directory, self.state)

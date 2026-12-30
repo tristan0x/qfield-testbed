@@ -149,6 +149,15 @@ class HealthTimeoutError(TimeoutExceededError):
     """A component did not become healthy in time."""
 
 
+class DeploymentBusyError(TimeoutExceededError):
+    """Another command holds the lock of the deployment, a start for instance."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"deployment '{name}' is in use by another command", hint="wait for that command to end, then try again"
+        )
+
+
 class MaterializationUnavailableError(ComponentFailureError):
     """A revision cannot be fetched or built; bisect treats this as a skipped candidate."""
 

@@ -12,10 +12,8 @@ import shutil
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from filelock import Timeout
-
 from qfield_testbed.deployment import Testbed
-from qfield_testbed.errors import TestbedError
+from qfield_testbed.errors import DeploymentBusyError, TestbedError
 from qfield_testbed.runtimes import docker
 from qfield_testbed.state import state_file
 
@@ -99,7 +97,7 @@ def apply_gc(testbed: Testbed, plan: GcPlan) -> GcReport:
     for name in plan.expired:
         try:
             testbed.deployment(name).remove(lock_timeout=0)
-        except Timeout:
+        except DeploymentBusyError:
             report.skipped[name] = "in use"
         except TestbedError as exc:
             report.failed[name] = exc.message or str(exc)

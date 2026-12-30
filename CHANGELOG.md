@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-30
+
+Deployments without a spec file: `qft deployment ensure NAME component=version…` deploys the checkout of the current
+directory with the versions given as words, and the shell completion proposes them. The spec file of `add` and
+`ensure` now goes after `-f`: see the breaking changes below (#62).
+
 ### Added
 
 - `qft deployment ensure NAME` and `add NAME` deploy without a spec file: words after the name set versions

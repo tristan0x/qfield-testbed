@@ -54,16 +54,82 @@ def test_full_example_is_valid_and_ordered() -> None:
         ("build:/src/QField", {"kind": "build", "path": "/src/QField"}),
         ("host", {"kind": "host"}),
         ("docker:3.44.15", {"kind": "docker", "tag": "3.44.15"}),
+        ("release", {"kind": "latest-release"}),
+        ("git", {"kind": "default-branch"}),
+        (".", {"kind": "worktree", "path": "."}),
+        ("../x", {"kind": "worktree", "path": "../x"}),
+        ("/src/x", {"kind": "worktree", "path": "/src/x"}),
+        ("~/x", {"kind": "worktree", "path": "~/x"}),
     ],
 )
 def test_shorthand(shorthand: str, expected: dict[str, str]) -> None:
     assert parse_version_source(shorthand) == expected
 
 
-@pytest.mark.parametrize("bad", ["nope:v1", "release", "release:", "host:x"])
+@pytest.mark.parametrize("bad", ["nope:v1", "v4.23.1", "worktree", "release:", "host:x"])
 def test_shorthand_errors(bad: str) -> None:
     with pytest.raises(ValueError, match="version source"):
         parse_version_source(bad)
+
+
+@pytest.mark.parametrize(
+    ("component", "version", "hint"),
+    [
+        ("qfieldsync", "v4.23.1", "write `release:v4.23.1` for a release, `git:v4.23.1` for a tag, branch or sha"),
+        ("qgis", "release", "write one of `host`, `docker:<tag>`"),
+        ("qgis", ".", "write one of `host`, `docker:<tag>`"),
+        ("qfield-desktop", "git", "write one of `release`, `release:<tag>`"),
+        ("qfield-ios", "release", "write one of `build:<path>`, `<path>`"),
+        (
+            "qfield-android",
+            "git:master",
+            "write one of `release`, `release:<tag>`, `git`, `artifact:<ref>`, `build:<path>`",
+        ),
+    ],
+)
+def test_a_refused_version_source_says_what_to_write(component: str, version: str, hint: str) -> None:
+    with pytest.raises(SpecError, match=r"\.version") as refused:
+        DeploymentSpec.from_yaml(f"name: a\n{component}: {{version: '{version}'}}\n")
+    assert refused.value.hint is not None
+    assert refused.value.hint.startswith(hint)
+
+
+def test_a_path_is_the_checkout_each_component_takes(tmp_path: Path) -> None:
+    spec = DeploymentSpec.from_yaml(
+        "name: a\nqfieldcloud: {version: ./cloud}\nqfield-android: {version: ./app}\n", base=tmp_path
+    )
+    assert str(spec.component("qfieldcloud").version) == f"worktree:{tmp_path}/cloud"  # type: ignore[union-attr]
+    assert str(spec.component("qfield-android").version) == f"build:{tmp_path}/app"  # type: ignore[union-attr]
+
+
+def test_paths_of_a_file_are_relative_to_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    file = tmp_path / "specs" / "spec.yaml"
+    file.parent.mkdir()
+    text = """\
+name: a
+qfieldcloud: {version: {kind: worktree, path: ../cloud}}
+qgis:
+  version: host
+  plugins: [{path: ../plugin}, {zip: ./p.zip}, {zip: 'https://example.org/p.zip'}]
+qfieldsync: {version: "worktree:.."}
+"""
+    file.write_text(text)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    spec = DeploymentSpec.from_file(file)
+    assert str(spec.qfieldcloud.version) == f"worktree:{tmp_path}/cloud"  # type: ignore[union-attr]
+    assert str(spec.qfieldsync.version) == f"worktree:{tmp_path}"  # type: ignore[union-attr]
+    path, local, remote = spec.qgis.plugins  # type: ignore[union-attr]
+    assert (path.path, local.zip) == (tmp_path / "plugin", f"{tmp_path}/specs/p.zip")
+    assert remote.zip == "https://example.org/p.zip"
+    # a text has no directory of its own: the current one
+    assert str(DeploymentSpec.from_yaml(text).qfieldsync.version) == f"worktree:{tmp_path}"  # type: ignore[union-attr]
+
+
+def test_an_override_that_is_not_yaml_is_a_spec_error() -> None:
+    with pytest.raises(SpecError, match="not a YAML value"):
+        DeploymentSpec.from_yaml(EXAMPLE_MINIMAL, overrides={"qgis.env": "{a"})
 
 
 def test_mapping_form_accepted() -> None:

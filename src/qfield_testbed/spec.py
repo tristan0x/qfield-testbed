@@ -2,7 +2,8 @@
 
 A spec is a YAML document validated into :class:`DeploymentSpec`. Version sources accept a shorthand string
 (``release:v26.28``, ``git:master``, ``worktree:/path``, ``artifact:<ref>``, ``build:/path``, ``host``,
-``docker:3.44``) or the equivalent mapping (``{kind: release, tag: v26.28}``).
+``docker:3.44``) or the equivalent mapping (``{kind: release, tag: v26.28}``). ``release`` and ``git`` alone are the
+*symbolic* sources: the latest release and the default branch. A path alone (``.``, ``/src/x``, ``~/x``) is the local checkout.
 """
 
 from __future__ import annotations
@@ -116,7 +117,37 @@ class DockerSource(BaseModel):
         return f"docker:{self.tag}"
 
 
-VersionSource = ReleaseSource | GitSource | WorktreeSource | ArtifactSource | BuildSource | HostSource | DockerSource
+class LatestReleaseSource(BaseModel):
+    """`release`: the latest stable release of the component, whichever it is when the deployment is created."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    kind: Literal["latest-release"] = "latest-release"
+
+    def __str__(self) -> str:
+        return "release"
+
+
+class DefaultBranchSource(BaseModel):
+    """`git`: the head of the component's default branch when the deployment is created."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    kind: Literal["default-branch"] = "default-branch"
+
+    def __str__(self) -> str:
+        return "git"
+
+
+VersionSource = (
+    ReleaseSource
+    | GitSource
+    | WorktreeSource
+    | ArtifactSource
+    | BuildSource
+    | HostSource
+    | DockerSource
+    | LatestReleaseSource
+    | DefaultBranchSource
+)
 
 _SHORTHAND_FIELDS: dict[str, str | None] = {
     "release": "tag",
@@ -129,38 +160,97 @@ _SHORTHAND_FIELDS: dict[str, str | None] = {
 }
 
 
-def parse_version_source(value: Any) -> Any:
-    """Expand the ``kind:value`` shorthand into the mapping pydantic expects."""
+_SYMBOLIC: dict[str, str] = {"release": "latest-release", "git": "default-branch"}
+_PATH_PREFIXES = (".", "/", "~")
+
+
+class VersionSourceError(ValueError):
+    """A version source that cannot be read; ``hint`` is what to write instead."""
+
+    def __init__(self, message: str, hint: str | None = None) -> None:
+        super().__init__(message)
+        self.hint = hint
+
+
+def parse_version_source(value: Any, *, path_kind: str = "worktree") -> Any:
+    """Expand a shorthand into the mapping pydantic expects; a bare path becomes a ``path_kind`` source."""
     if not isinstance(value, str):
         return value
+    if value in _SYMBOLIC:
+        return {"kind": _SYMBOLIC[value]}
+    if value.startswith(_PATH_PREFIXES):
+        return {"kind": path_kind, "path": value}
     kind, sep, rest = value.partition(":")
     if kind not in _SHORTHAND_FIELDS:
-        msg = f"unknown version source '{value}'; expected one of {', '.join(_SHORTHAND_FIELDS)}"
-        raise ValueError(msg)
+        raise VersionSourceError(
+            f"unknown version source '{value}'; expected a path or one of {', '.join(_SHORTHAND_FIELDS)}",
+            None
+            if sep or not value
+            else f"write `release:{value}` for a release, `git:{value}` for a tag, branch or sha",
+        )
     field = _SHORTHAND_FIELDS[kind]
     if field is None:
         if sep:
-            raise ValueError(f"version source '{kind}' takes no value")
+            raise VersionSourceError(f"version source '{kind}' takes no value")
         return {"kind": kind}
     if not rest:
-        raise ValueError(f"version source '{kind}' needs a value, e.g. '{kind}:<{field}>'")
+        raise VersionSourceError(f"version source '{kind}' needs a value, e.g. '{kind}:<{field}>'")
     return {"kind": kind, field: rest}
 
 
-_Shorthand = BeforeValidator(parse_version_source)
+def _forms(kind: str) -> list[str]:
+    """How a source of ``kind`` is written: `release:<tag>`, `host`, `git`; checkouts also as a path."""
+    if kind in _SYMBOLIC.values():
+        return [next(word for word, symbolic in _SYMBOLIC.items() if symbolic == kind)]
+    field = _SHORTHAND_FIELDS[kind]
+    forms = [f"{kind}:<{field}>" if field else kind]
+    return [*forms, "<path>"] if field == "path" else forms
 
-CodeSource = Annotated[Annotated[ReleaseSource | GitSource | WorktreeSource, Field(discriminator="kind")], _Shorthand]
+
+def _shorthand(*kinds: str) -> BeforeValidator:
+    """The shorthands of a component that takes ``kinds``: anything else is refused with the forms it accepts."""
+    path_kind = next((kind for kind in kinds if _SHORTHAND_FIELDS.get(kind) == "path"), None)
+
+    def parse(value: Any) -> Any:
+        parsed = parse_version_source(value, path_kind=path_kind or "worktree")
+        if isinstance(value, str) and parsed["kind"] not in kinds:
+            forms = ", ".join(f"`{form}`" for kind in kinds for form in _forms(kind))
+            raise VersionSourceError(f"version source '{value}' is not available here", f"write one of {forms}")
+        return parsed
+
+    return BeforeValidator(parse)
+
+
+CodeSource = Annotated[
+    Annotated[
+        ReleaseSource | GitSource | WorktreeSource | LatestReleaseSource | DefaultBranchSource,
+        Field(discriminator="kind"),
+    ],
+    _shorthand("latest-release", "release", "default-branch", "git", "worktree"),
+]
 """Sources for components built from a repository (QFieldCloud, QFieldSync)."""
 
-QgisSource = Annotated[Annotated[HostSource | DockerSource, Field(discriminator="kind")], _Shorthand]
+QgisSource = Annotated[
+    Annotated[HostSource | DockerSource, Field(discriminator="kind")],
+    _shorthand("host", "docker"),
+]
 
-AppSource = Annotated[Annotated[ReleaseSource | ArtifactSource | BuildSource, Field(discriminator="kind")], _Shorthand]
-"""Sources for QField binaries on Android."""
+AppSource = Annotated[
+    Annotated[
+        ReleaseSource | ArtifactSource | BuildSource | LatestReleaseSource | DefaultBranchSource,
+        Field(discriminator="kind"),
+    ],
+    _shorthand("latest-release", "release", "default-branch", "artifact", "build"),
+]
+"""Sources for QField binaries on Android; the default branch is taken from its CI artifacts."""
 
-SimulatorAppSource = Annotated[BuildSource, _Shorthand]
+SimulatorAppSource = Annotated[BuildSource, _shorthand("build")]
 """iOS: only a simulator build made on the Mac; CI artifacts are device `.ipa` files."""
 
-AppImageSource = Annotated[ReleaseSource, _Shorthand]
+AppImageSource = Annotated[
+    Annotated[ReleaseSource | LatestReleaseSource, Field(discriminator="kind")],
+    _shorthand("latest-release", "release"),
+]
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -320,22 +410,27 @@ class DeploymentSpec(BaseModel):
     # --- I/O --------------------------------------------------------------------------------------------
 
     @classmethod
-    def from_yaml(cls, text: str, *, overrides: dict[str, str] | None = None) -> DeploymentSpec:
-        data = load_yaml_mapping(text, "spec")
-        for dotted, value in (overrides or {}).items():
-            _set_dotted(data, dotted, value)
+    def from_mapping(cls, data: dict[str, Any], text: str | None = None) -> DeploymentSpec:
+        """Validate ``data``; ``text`` is the YAML it comes from, to locate the errors."""
         try:
             return cls.model_validate(data)
         except ValidationError as exc:
-            raise invalid("invalid spec:", validation_issues(exc, text)) from exc
+            raise invalid("invalid spec:", validation_issues(exc, text), hint=version_hint(exc)) from exc
+
+    @classmethod
+    def from_yaml(
+        cls, text: str, *, overrides: dict[str, str] | None = None, base: Path | None = None
+    ) -> DeploymentSpec:
+        """A spec from its text; relative paths are resolved against ``base`` (default: the current directory)."""
+        data = anchor_paths(load_yaml_mapping(text, "spec"), base or Path.cwd())
+        for dotted, value in (overrides or {}).items():
+            set_dotted(data, dotted, value)
+        return cls.from_mapping(data, text)
 
     @classmethod
     def from_file(cls, path: Path, *, overrides: dict[str, str] | None = None) -> DeploymentSpec:
-        try:
-            text = path.read_text()
-        except OSError as exc:
-            raise SpecError(f"cannot read spec {path}: {exc}") from exc
-        return cls.from_yaml(text, overrides=overrides)
+        """A spec from a file; its relative paths are resolved against the directory of the file."""
+        return cls.from_yaml(read_spec(path), overrides=overrides, base=path.parent)
 
     def to_yaml(self) -> str:
         data = self.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -359,12 +454,13 @@ def with_version_shorthands(schema: dict[str, Any]) -> dict[str, Any]:
         if version is None:
             continue
         names = kinds(version)
-        alternatives = [f"{kind}:.+" if _SHORTHAND_FIELDS[kind] else kind for kind in names]
+        forms = [form for kind in names for form in _forms(kind)]
+        alternatives = ["[./~].*" if form == "<path>" else re.sub(r"<\w+>", ".+", form) for form in forms]
         objects = {key: value for key, value in version.items() if key not in {"default", "title", "description"}}
         shorthand = {
             "type": "string",
             "pattern": "^(?:" + "|".join(alternatives) + ")$",
-            "examples": [f"{kind}:<{_SHORTHAND_FIELDS[kind]}>" if _SHORTHAND_FIELDS[kind] else kind for kind in names],
+            "examples": forms,
         }
         kept = {key: value for key, value in version.items() if key in {"default", "title", "description"}}
         definition["properties"]["version"] = {**kept, "anyOf": [shorthand, objects]}
@@ -376,15 +472,71 @@ def spec_json_schema() -> dict[str, Any]:
     return with_version_shorthands(DeploymentSpec.model_json_schema())
 
 
-def _set_dotted(data: dict[str, Any], dotted: str, value: str) -> None:
-    """Apply a `--set a.b=c` override; plain scalars are parsed as YAML so `true`/`3` keep their type."""
+def read_spec(path: Path) -> str:
+    try:
+        return path.read_text()
+    except OSError as exc:
+        raise SpecError(f"cannot read spec {path}: {exc}") from exc
+
+
+def anchor_paths(data: dict[str, Any], base: Path) -> dict[str, Any]:
+    """``data`` (a spec, or the `deployment:` of a scenario) with its relative paths resolved against ``base``.
+
+    Only what holds a path is touched: checkout versions, `plugins[].path` and local `plugins[].zip`. Values of the
+    wrong type are left for the validation to report.
+    """
+    anchored = dict(data)
+    for name in (*COMPONENT_NAMES, *(name.replace("-", "_") for name in COMPONENT_NAMES)):
+        component = anchored.get(name)
+        if not isinstance(component, dict):
+            continue
+        component = anchored[name] = dict(component)
+        if "version" in component:
+            component["version"] = _anchor_version(component["version"], base)
+        if isinstance(plugins := component.get("plugins"), list):
+            component["plugins"] = [_anchor_plugin(plugin, base) for plugin in plugins]
+    return anchored
+
+
+def _anchor(path: str, base: Path) -> str:
+    return str((base / Path(path).expanduser()).resolve())
+
+
+def _anchor_version(version: Any, base: Path) -> Any:
+    if isinstance(version, dict):
+        path = version.get("path")
+        return {**version, "path": _anchor(path, base)} if isinstance(path, str) else version
+    if not isinstance(version, str):
+        return version
+    if version.startswith(_PATH_PREFIXES):
+        return _anchor(version, base)
+    kind, _, path = version.partition(":")
+    return f"{kind}:{_anchor(path, base)}" if path and _SHORTHAND_FIELDS.get(kind) == "path" else version
+
+
+def _anchor_plugin(plugin: Any, base: Path) -> Any:
+    if not isinstance(plugin, dict):
+        return plugin
+    return {
+        key: _anchor(value, base)
+        if isinstance(value, str) and (key == "path" or (key == "zip" and "://" not in value))
+        else value
+        for key, value in plugin.items()
+    }
+
+
+def set_dotted(data: dict[str, Any], dotted: str, value: str) -> None:
+    """Set ``a.b`` to ``value``, parsed as YAML so that `true` and `3` keep their type."""
     *parents, leaf = dotted.split(".")
     node = data
     for key in parents:
         node = node.setdefault(key, {})
         if not isinstance(node, dict):
             raise SpecError(f"cannot set '{dotted}': '{key}' is not a mapping")
-    node[leaf] = yaml.safe_load(value)
+    try:
+        node[leaf] = yaml.safe_load(value)
+    except yaml.YAMLError as exc:
+        raise SpecError(f"cannot set '{dotted}': '{value}' is not a YAML value") from exc
 
 
 @dataclass
@@ -429,11 +581,17 @@ def validation_issues(exc: ValidationError, text: str | None = None) -> list[Spe
     return issues
 
 
-def invalid(header: str, issues: list[SpecIssue]) -> SpecError:
+def version_hint(exc: ValidationError) -> str | None:
+    """What to write instead of the first unreadable version source among the errors, if there is one."""
+    causes = (error.get("ctx", {}).get("error") for error in exc.errors())
+    return next((cause.hint for cause in causes if isinstance(cause, VersionSourceError) and cause.hint), None)
+
+
+def invalid(header: str, issues: list[SpecIssue], hint: str | None = None) -> SpecError:
     lines = [header, *(f"  - {issue}" for issue in issues)]
     return SpecError(
         "\n".join(lines),
-        hint="see `qft spec schema` and `qft spec example`",
+        hint=hint or "see `qft spec schema` and `qft spec example`",
         docs="spec",
         details={"issues": [asdict(issue) for issue in issues]},
     )

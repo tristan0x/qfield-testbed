@@ -149,6 +149,7 @@ def test_unknown_or_malformed_shorthand_is_rejected(value: str) -> None:
     well_formed = (kind == "host" and not sep) or (
         kind in {"release", "git", "worktree", "artifact", "build", "docker"} and bool(rest)
     )
+    well_formed = well_formed or value in {"release", "git"} or value.startswith((".", "/", "~"))
     assume(not well_formed)
     with pytest.raises(ValueError, match="version source"):
         parse_version_source(value)

@@ -116,6 +116,13 @@ def test_scenario_parses_and_builds_deployment_specs(tmp_path: Path) -> None:
     assert spec.qfieldsync.remember_me is False  # type: ignore[union-attr]
 
 
+def test_deployment_paths_are_relative_to_the_scenario_file(tmp_path: Path) -> None:
+    file = tmp_path / "scenario.yaml"
+    file.write_text(SCENARIO.replace("release:v4.23.1", "./qfieldsync"))
+    spec = BisectScenario.from_file(file).deployment_spec({"kind": "git", "ref": "abc"})
+    assert str(spec.qfieldsync.version) == f"worktree:{tmp_path}/qfieldsync"  # type: ignore[union-attr]
+
+
 def test_scenario_keeps_varying_component_options(tmp_path: Path) -> None:
     text = SCENARIO.replace(
         "  qgis: {version: host}\n", "  qgis: {version: host}\n  qfieldcloud: {tls: true, worker_replicas: 2}\n"

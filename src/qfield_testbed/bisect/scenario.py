@@ -20,9 +20,11 @@ from qfield_testbed.spec import (
     QFieldIosSpec,
     QFieldSyncSpec,
     QgisSpec,
+    anchor_paths,
     invalid,
     load_yaml_mapping,
     validation_issues,
+    version_hint,
     with_version_shorthands,
 )
 
@@ -153,10 +155,12 @@ class BisectScenario(BaseModel):
         except OSError as exc:
             raise SpecError(f"cannot read scenario {path}: {exc}") from exc
         data = load_yaml_mapping(text, f"scenario {path}")
+        if isinstance(fixed := data.get("deployment"), dict):
+            data["deployment"] = anchor_paths(fixed, path.parent)
         try:
             scenario = cls.model_validate(data)
         except ValidationError as exc:
-            raise invalid(f"invalid scenario {path}:", validation_issues(exc, text)) from exc
+            raise invalid(f"invalid scenario {path}:", validation_issues(exc, text), hint=version_hint(exc)) from exc
         if scenario.test.script is not None and not scenario.test.script.is_absolute():
             scenario.test.script = (path.parent / scenario.test.script).resolve()
         # the fixed part must itself be a valid deployment once the varying component is added

@@ -11,11 +11,11 @@ import logging
 import re
 from pathlib import Path
 
-from qfield_testbed.errors import MaterializationUnavailableError, NotFoundError
+from qfield_testbed.errors import MaterializationUnavailableError, NotFoundError, SpecError
 from qfield_testbed.paths import Paths
 from qfield_testbed.revisions import Revision
 from qfield_testbed.runtimes.shell import Runner
-from qfield_testbed.spec import GitSource, ReleaseSource, WorktreeSource
+from qfield_testbed.spec import GitSource, ReleaseSource, VersionSource, WorktreeSource
 
 log = logging.getLogger(__name__)
 
@@ -100,7 +100,7 @@ class Mirror:
         return target
 
 
-def resolve_code_source(runner: Runner, mirror: Mirror, source: ReleaseSource | GitSource | WorktreeSource) -> Revision:
+def resolve_code_source(runner: Runner, mirror: Mirror, source: VersionSource) -> Revision:
     """Shared resolution for components built from a repository (QFieldCloud, QFieldSync)."""
     if isinstance(source, ReleaseSource):
         return Revision(source=source, label=source.tag, sha=mirror.rev_parse(source.tag))
@@ -110,6 +110,8 @@ def resolve_code_source(runner: Runner, mirror: Mirror, source: ReleaseSource | 
             return Revision(source=source, label=sha[:12], sha=sha)
         pinned = source.ref in mirror.tags()
         return Revision(source=source, label=source.ref if pinned else f"{source.ref}@{sha[:12]}", sha=sha)
+    if not isinstance(source, WorktreeSource):
+        raise SpecError(f"unsupported version source for a component built from a repository: {source}")
     sha, dirty = worktree_head(runner, source.path)
     return Revision(source=source, label=f"worktree@{sha[:12]}", sha=sha, dirty=dirty)
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from qfield_testbed.cli import main
 from qfield_testbed.deployment import Testbed
 from qfield_testbed.errors import AlreadyExistsError, ComponentFailureError
 from qfield_testbed.revisions import Revision
@@ -105,7 +106,7 @@ def test_ensure_command(testbed: Testbed, tmp_path: Path) -> None:
 @pytest.mark.usefixtures("fake_components", "master_at")
 @pytest.mark.parametrize("by_name", [True, False])
 def test_a_reused_deployment_warns_before_a_start_that_fails(
-    testbed: Testbed, monkeypatch: pytest.MonkeyPatch, *, by_name: bool
+    testbed: Testbed, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, by_name: bool
 ) -> None:
     _ensure(testbed)
     testbed.deployment("demo").stop()
@@ -123,3 +124,11 @@ def test_a_reused_deployment_warns_before_a_start_that_fails(
         again(on_warning=said.append)
     assert "host QGIS changed" in said[0]
     assert failed.value.details["warnings"] == said
+
+    # and from the command line, in the envelope of the failure
+    monkeypatch.setattr("sys.argv", ["qft", "--json", "deployment", "ensure", "demo"])
+    capsys.readouterr()
+    with pytest.raises(SystemExit):
+        main()
+    envelope = json.loads(capsys.readouterr().out)
+    assert (envelope["ok"], envelope["warnings"]) == (False, said)

@@ -177,6 +177,7 @@ def test_bash_new_word_after_equals_and_a_space() -> None:
         # never a single proposal that ends with `=` or `:`: zsh would add a space after it
         ("qfield-d", ["qfield-desktop=", "qfield-desktop=release"]),
         ("qfieldcloud.w", ["qfieldcloud.worker_replicas=", "qfieldcloud.worker_replicas=VALUE"]),
+        ("qfield-ios=", ["qfield-ios=build:", "qfield-ios=build:VALUE"]),
         ("qfieldcloud=git:ma", ["qfieldcloud=git:master"]),
     ],
 )

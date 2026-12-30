@@ -267,7 +267,7 @@ def test_materialize_release_downloads_and_caches(testbed: Testbed, runner: Fake
 def test_materialize_artifact(testbed: Testbed, runner: FakeRunner) -> None:
     component = _android(testbed, "artifact:main")
     revision = Revision(source=ArtifactSource(ref="main"), label=f"main@{SHA[:12]}", sha=SHA)
-    runs = ["gh", "api", "repos/opengisch/QField/actions/workflows/android.yml/runs"]
+    runs = ["gh", "api", "--method", "GET", "repos/opengisch/QField/actions/workflows/android.yml/runs"]
 
     runner.reply(runs, returncode=1)
     with pytest.raises(MaterializationUnavailableError, match=r"no successful android.yml run for main@"):

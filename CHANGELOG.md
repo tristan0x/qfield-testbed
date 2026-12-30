@@ -40,6 +40,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `qfield-android: artifact:<ref>` finds the build of QField's CI: the request to GitHub always failed (#62).
+- A command on a deployment that another command is using fails with `TIMEOUT` and says so, instead of reporting a bug
+  in qft (#62).
 - The Docker QGIS no longer hangs on a host without a display: it runs without a window (#62).
 - A release carries only the wheel and the sdist, not the `.gitignore` that `uv build` leaves in `dist/`.
 

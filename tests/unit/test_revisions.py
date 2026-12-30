@@ -63,7 +63,7 @@ def test_workflow_run_id(runner: FakeRunner) -> None:
     runner.reply(["gh", "api"], stdout=json.dumps({"workflow_runs": [{"id": 7}, {"id": 3}]}))
     assert github.workflow_run_id(runner, "o/r", "android.yml", SHA) == 7
     assert runner.commands() == [
-        f"gh api repos/o/r/actions/workflows/android.yml/runs -f head_sha={SHA} -f status=success -f per_page=5"
+        f"gh api --method GET repos/o/r/actions/workflows/android.yml/runs -f head_sha={SHA} -f status=success -f per_page=1"
     ]
 
 

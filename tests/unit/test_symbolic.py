@@ -60,7 +60,14 @@ def test_pin_every_component(testbed: Testbed, runner: FakeRunner) -> None:
     has_releases(runner, "QFieldCloud", "v26.28")
     has_releases(runner, "QField", "v4.4.0")
     has_head(runner, "me/qfieldsync", "b" * 40)
-    has_head(runner, "opengisch/QField", "c" * 40)
+    has_head(runner, "opengisch/QField", "d" * 40)
+    android = "name: a\nqfieldcloud: {version: release}\nqfield-android: {version: git}\n"
+    with pytest.raises(PrerequisiteMissingError, match=r"no successful android\.yml run on master"):
+        _pin(testbed, android)
+    runner.reply_when(  # the head is not built yet
+        lambda a: a[:2] == ("gh", "api") and {"branch=master", "event=push"} <= set(a),
+        stdout=json.dumps({"workflow_runs": [{"id": 7, "head_sha": "c" * 40}]}),
+    )
     versions, requested = _pin(
         testbed,
         "name: a\nqfieldsync: {version: git, repo: 'https://github.com/me/qfieldsync'}\n"

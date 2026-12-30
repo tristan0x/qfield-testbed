@@ -1,7 +1,7 @@
 """Pinning the symbolic version sources: `release` and `git` become the revision they mean now.
 
 It happens once, when a deployment is created: a new release or a new commit does not change a deployment that
-exists. Only `git ls-remote` is needed, neither a clone nor `gh`.
+exists. `git ls-remote` is enough, without a clone; only the CI builds of `qfield-android` need `gh`.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 from qfield_testbed.config import Repositories
 from qfield_testbed.errors import PrerequisiteMissingError
+from qfield_testbed.revisions.github import ANDROID_WORKFLOW, latest_built_sha
 from qfield_testbed.runtimes.shell import Runner
 from qfield_testbed.spec import (
     ArtifactSource,
@@ -98,5 +99,14 @@ def _pinned(
             raise PrerequisiteMissingError(f"no release of {url} reachable for {name}", hint="check the network")
         warnings.append(f"no release of {url} reachable: {name} from its default branch, which is not released")
     branch, sha = default_branch(runner, url)
+    if name == "qfield-android":  # the head may be still building, or its build may have failed
+        built = latest_built_sha(runner, url, ANDROID_WORKFLOW, branch)
+        if built is None:
+            raise PrerequisiteMissingError(
+                f"no successful {ANDROID_WORKFLOW} run on {branch} of {url}",
+                hint="check `gh auth status`, or take a release (`qfield-android=release`)",
+            )
+        log.info("[%s] last build of %s: %s", name, branch, built[:12])
+        return ArtifactSource(ref=built)
     log.info("[%s] head of %s: %s", name, branch, sha[:12])
-    return ArtifactSource(ref=sha) if name == "qfield-android" else GitSource(ref=sha)
+    return GitSource(ref=sha)

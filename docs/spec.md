@@ -41,7 +41,7 @@ These versions need no `kind:`. They work in a spec and on the command line:
 | Version | Meaning |
 |---|---|
 | `release` | The latest stable release of the component. |
-| `git` | The default branch of the component's repository. For `qfield-android`, the artifact its CI built from that branch. Refused for `qgis`, `qfield-ios` and `qfield-desktop`. |
+| `git` | The default branch of the component's repository. For `qfield-android`, the last artifact its CI built from that branch. Refused for `qgis`, `qfield-ios` and `qfield-desktop`. |
 | a path that starts with `.`, `/` or `~` | Your local checkout: `worktree:` for `qfieldcloud` and `qfieldsync`, `build:` for `qfield-android` and `qfield-ios`. Refused for `qgis` and `qfield-desktop`. |
 
 qft resolves `release` and `git` once, when it creates the deployment, and keeps the result. The deployment does not

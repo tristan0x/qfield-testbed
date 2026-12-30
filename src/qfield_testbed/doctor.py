@@ -93,7 +93,7 @@ def run_checks(testbed: Testbed) -> list[Check]:
     )
 
     qgis = runner.which("qgis")
-    version = runner.run(["qgis", "--version"], check=False).stdout.strip().splitlines() if qgis else []
+    version = runner.run([qgis, "--version"], check=False).stdout.strip().splitlines() if qgis else []
     checks.append(
         Check(
             "qgis (host)",

@@ -16,8 +16,9 @@ from qfield_testbed import deployment as deployment_module
 from qfield_testbed.cli import app, main
 from qfield_testbed.components import REGISTRY, Component, register
 from qfield_testbed.config import GlobalConfig
-from qfield_testbed.deployment import Testbed
+from qfield_testbed.deployment import Deployment, Testbed
 from qfield_testbed.errors import (
+    ComponentFailureError,
     HealthTimeoutError,
     MaterializationUnavailableError,
     RefusedError,
@@ -27,7 +28,7 @@ from qfield_testbed.errors import (
     UnknownDeploymentError,
 )
 from qfield_testbed.revisions import Revision
-from qfield_testbed.runtimes.shell import FakeRunner
+from qfield_testbed.runtimes.shell import FakeRunner, SubprocessRunner
 from qfield_testbed.spec import DeploymentSpec
 from qfield_testbed.state import Status
 
@@ -264,6 +265,36 @@ def test_remove_asks_for_confirmation(testbed: Testbed) -> None:
     assert not testbed.paths.deployment_dir("demo").exists()
 
 
+@pytest.mark.usefixtures("fake_components", "terminal")
+def test_remove_several(testbed: Testbed, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("a", "b", "c", "d"):
+        testbed.add(DeploymentSpec.from_yaml(SPEC.replace("demo", name)))
+    unknown = invoke(["deployment", "remove", "a", "nope", "--yes"])
+    assert isinstance(unknown.exception, UnknownDeploymentError)
+    assert testbed.registry.names() == ["a", "b", "c", "d"]  # checked before the first is removed
+    asked = invoke(["deployment", "remove", "a", "b", "a"], stdin="y\n")
+    assert "Remove deployments 'a', 'b' and all their data?" in asked.output
+    assert testbed.registry.names() == ["c", "d"]
+
+    remove = Deployment.remove
+
+    def fail_on_d(self: Deployment) -> None:
+        if self.name == "d":
+            raise ComponentFailureError("busy")
+        remove(self)
+
+    monkeypatch.setattr(Deployment, "remove", fail_on_d)
+    failed = invoke(["deployment", "remove", "c", "d", "--yes"]).exception
+    assert isinstance(failed, ComponentFailureError)
+    assert failed.details["removed"] == ["c"]
+    monkeypatch.setattr(Deployment, "remove", remove)
+    testbed.add(DeploymentSpec.from_yaml(SPEC.replace("demo", "e")))
+    result = invoke(["--json", "deployment", "remove", "d", "e", "--yes"])
+    assert json.loads(result.stdout)["data"] == {
+        "deployments": [{"name": "d", "removed": True}, {"name": "e", "removed": True}]
+    }
+
+
 @pytest.mark.usefixtures("fake_components")
 def test_remove_warns_about_bisect_session(testbed: Testbed) -> None:
     testbed.add(DeploymentSpec.from_yaml(SPEC), session="hunt")
@@ -331,6 +362,26 @@ def test_run_passes_the_environment_and_exit_code() -> None:
     script = 'test "$QFT_DEPLOYMENT" = demo && test -n "$PATH" && exit 3'
     result = invoke(["deployment", "run", "demo", "--", "sh", "-c", script])
     assert result.exit_code == 3
+
+
+@pytest.mark.usefixtures("fake_components")
+def test_run_finds_the_launchers_first(testbed: Testbed, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    host = tmp_path / "usr-bin"
+    host.mkdir()
+    (host / "qgis").write_text("#!/bin/sh\nexit 1\n")
+    (host / "qgis").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{host}:/usr/bin:/bin")
+    directory = testbed.add(DeploymentSpec.from_yaml(SPEC)).directory
+    launcher = directory / "bin" / "qgis"
+    launcher.parent.mkdir()
+    launcher.write_text('#!/bin/sh\necho "launched $1"\n')
+    launcher.chmod(0o755)
+    result = invoke(["--json", "deployment", "run", "demo", "--", "qgis", "--code"])
+    assert json.loads(result.stdout)["data"]["stdout_tail"] == "launched --code\n"
+    # a `qft` run there still finds the QGIS of the host, not the launcher
+    monkeypatch.setenv("QFT_DEPLOYMENT_DIR", str(directory))
+    monkeypatch.setenv("PATH", f"{directory / 'bin'}:{host}")
+    assert SubprocessRunner().which("qgis") == str(host / "qgis")
 
 
 @pytest.mark.usefixtures("fake_components", "added")

@@ -230,7 +230,9 @@ def test_qgis_host_launcher_keeps_path_without_virtualenv(tmp_path: Path) -> Non
     assert seen == {"VIRTUAL_ENV": "unset", "PYTHONHOME": "/from/spec", "PATH": "/usr/bin:/bin"}
 
 
-def _run_docker_launcher(tmp_path: Path, args: list[str], env: dict[str, str], platform: str = "session") -> list[str]:
+def _run_docker_launcher(
+    tmp_path: Path, args: list[str], env: dict[str, str], platform: str = "session", cwd: Path | None = None
+) -> list[str]:
     """Run the generated Docker launcher with a fake `docker` that prints the arguments it receives."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(parents=True)
@@ -247,6 +249,7 @@ def _run_docker_launcher(tmp_path: Path, args: list[str], env: dict[str, str], p
     result = subprocess.run(
         [bash, str(launcher), *args],
         env={"PATH": str(bin_dir), "HOME": str(tmp_path), **env},
+        cwd=cwd,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -293,6 +296,27 @@ def test_qgis_docker_launcher_mounts_the_code_script_directory(tmp_path: Path, r
     with_code = _volumes(_run_docker_launcher(tmp_path / "b", ["--nologo", "--code", path], {}))
     resolved = scripts.resolve()
     assert with_code - without == {f"{resolved}:{resolved}"}
+
+
+def test_qgis_docker_launcher_starts_in_the_callers_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home, outside = tmp_path / "home", tmp_path / "out side"
+    (home / "work").mkdir(parents=True)
+    outside.mkdir()
+    (outside / "check.py").write_text("")
+    monkeypatch.setenv("HOME", str(home))
+
+    def launch(run: str, cwd: Path) -> list[str]:
+        return _run_docker_launcher(tmp_path / run, ["--code", "./check.py"], {}, cwd=cwd)
+
+    covered = launch("a", home / "work")
+    assert covered[covered.index("-w") + 1] == str(home / "work")
+    assert not any("work" in volume for volume in _volumes(covered))  # the home is mounted already
+    elsewhere = launch("b", outside)
+    assert elsewhere[elsewhere.index("-w") + 1] == str(outside)
+    assert elsewhere.count(f"{outside}:{outside}") == 1  # docker refuses the same mount twice
+    root = launch("c", Path("/"))
+    assert root[root.index("-w") + 1] == "/"
+    assert "/:/" not in root
 
 
 def test_qgis_docker_launcher_leaves_a_missing_script_to_qgis(tmp_path: Path) -> None:

@@ -81,6 +81,10 @@ class Removed(BaseModel):
     removed: bool
 
 
+class RemovedList(BaseModel):
+    deployments: list[Removed]
+
+
 class Logs(BaseModel):
     components: dict[str, str]  # component → its last lines
 

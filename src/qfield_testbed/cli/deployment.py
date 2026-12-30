@@ -25,7 +25,7 @@ from qfield_testbed.components.qgis import qt_platform
 from qfield_testbed.deployment import DeploymentInfo, DeploymentSummary, Testbed, parse_ttl
 from qfield_testbed.durations import parse_duration
 from qfield_testbed.envfmt import FORMATS, render
-from qfield_testbed.errors import NotFoundError, UsageError
+from qfield_testbed.errors import NotFoundError, TestbedError, UsageError
 from qfield_testbed.request import PreparedSpec, SpecRequest, prepare_spec, reusable
 from qfield_testbed.words import is_word, parse_words
 
@@ -272,19 +272,29 @@ def keep(
 
 @app.command()
 def remove(
-    name: NameArg,
+    names: Annotated[list[str], typer.Argument(metavar="NAME...", help="Deployment names", show_default=False)],
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation")] = False,
     force: ForceOpt = False,
 ) -> None:
-    """Tear down containers, volumes and files of a deployment and free its slot (the cache is kept)."""
-    session = service.removal_check(name, force=force)
-    if session and not yes:
-        warn(f"deployment '{name}' belongs to bisect session '{session}'")
-    if not yes and not confirm(f"Remove deployment '{name}' and all its data?", action=f"remove '{name}'"):
+    """Tear down containers, volumes and files of deployments and free their slots (the cache is kept)."""
+    names = list(dict.fromkeys(names))
+    for name in names:  # all of them, before the first is gone
+        session = service.removal_check(name, force=force)
+        if session and not yes:
+            warn(f"deployment '{name}' belongs to bisect session '{session}'")
+    quoted = ", ".join(f"'{name}'" for name in names)
+    question = f"Remove deployment{'s' if len(names) > 1 else ''} {quoted} and all {'their' if len(names) > 1 else 'its'} data?"
+    if not yes and not confirm(question, action=f"remove {quoted}"):
         raise typer.Abort
-    removed = service.deployment_remove(name, force=force)
-    ok(f"deployment [bold]{name}[/] removed")
-    emit(removed, human=lambda: None)
+    removed: list[service.Removed] = []
+    for name in names:
+        try:
+            removed.append(service.deployment_remove(name, force=force))
+        except TestbedError as exc:
+            exc.details.setdefault("removed", [done.name for done in removed])
+            raise
+        ok(f"deployment [bold]{name}[/] removed")
+    emit(removed[0] if len(names) == 1 else service.RemovedList(deployments=removed), human=lambda: None)
 
 
 @app.command()

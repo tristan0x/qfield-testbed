@@ -619,9 +619,17 @@ class Deployment:
     def run(
         self, cmd: list[str], *, timeout: float | None = None, capture: bool = False, tail_lines: int = 200
     ) -> ProcessResult:
-        """Run a user command with this deployment's ``QFT_*`` environment (`qft deployment run`)."""
+        """Run a user command with this deployment's ``QFT_*`` environment (`qft deployment run`).
+
+        Its launchers come first in ``PATH``: `qgis` is the QGIS of the deployment.
+        """
+        path = os.pathsep.join([str(self.directory / "bin"), os.environ.get("PATH", os.defpath)])
         return run_process(
-            cmd, env={**os.environ, **self.env()}, timeout=timeout, capture=capture, tail_lines=tail_lines
+            cmd,
+            env={**os.environ, **self.env(), "PATH": path},
+            timeout=timeout,
+            capture=capture,
+            tail_lines=tail_lines,
         )
 
     def launcher(self, target: str) -> Path | None:

@@ -36,7 +36,7 @@ The MCP server returns the same `data` as structured content of its tools, and t
 | `deployment ensure SPEC [--name N\|auto] [--replace]` | deployment info plus `{created, started, spec_hash}`; another spec under that name is an `ALREADY_EXISTS` error with `details.diff` |
 | `deployment list [--owner O] [--agent-session S]` | `{deployments: [{name, slot, status, port_base, port_last, components: {name: status}, session, owner, agent_session, created_at, last_used_at, ttl_s, expires_at}]}` — never credentials; `session` is the bisect session owning it |
 | `deployment keep NAME --ttl T` | the same summary, with the new expiry |
-| `deployment remove NAME --yes` | `{name, removed: true}` |
+| `deployment remove NAME… --yes` | `{name, removed: true}`; for several names, `{deployments: [{name, removed: true}]}`. An error after some were removed names them in `details.removed` |
 | `deployment env NAME` | `{variables: {QFT_…: value}}`, also with `--format json`; see [The QFT_* environment](environment.md) |
 | `deployment launch NAME TARGET` | `{launcher, exit_code}` once the client is closed |
 | `deployment logs NAME [--tail N] [--since T] [--service S]` | `{components: {name: text}}` for the components that have logs; `--follow` is refused |

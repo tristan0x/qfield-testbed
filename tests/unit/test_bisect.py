@@ -154,8 +154,9 @@ def test_scenario_on_qfield_android_takes_the_ci_builds(tmp_path: Path) -> None:
 def test_scenario_on_qfield_android_refuses_the_other_sources(tmp_path: Path, source: str) -> None:
     file = tmp_path / "s.yaml"
     file.write_text(ANDROID_SCENARIO.replace("  source: artifact\n", source))
-    with pytest.raises(SpecError, match="write `source: artifact`"):
+    with pytest.raises(SpecError, match="come from the CI builds of QField") as refused:
         BisectScenario.from_file(file)
+    assert refused.value.hint == "write `source: artifact` under `bisect:`"
 
 
 def test_scenario_keeps_varying_component_options(tmp_path: Path) -> None:

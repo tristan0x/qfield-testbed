@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `qft bisect` accepts a scenario on `qfield-android` with `source: artifact`: every one was refused when read. Without
-  it, the error tells to write it.
+  it, the hint of the error tells to write it.
 
 ## 0.3.0 — 2026-12-30
 

@@ -20,6 +20,7 @@ from qfield_testbed.spec import (
     QFieldIosSpec,
     QFieldSyncSpec,
     QgisSpec,
+    VersionSourceError,
     anchor_paths,
     invalid,
     load_yaml_mapping,
@@ -91,9 +92,10 @@ class BisectRange(BaseModel):
     @model_validator(mode="after")
     def _coherent(self) -> BisectRange:
         if self.component == "qfield-android" and self.source != "artifact":
-            raise ValueError(
-                "qfield-android candidates come from the CI builds of QField: write `source: artifact` "
-                "(nothing builds them from git, and releases are too sparse to bisect)"
+            raise VersionSourceError(
+                "qfield-android candidates come from the CI builds of QField "
+                "(nothing builds them from git, and releases are too sparse to bisect)",
+                hint="write `source: artifact` under `bisect:`",
             )
         if self.source == "release" and self.tags_glob is None and not isinstance(self.candidates, list):
             raise ValueError('source `release` needs tag candidates: `candidates: tags:"v26.*"` or a list of tags')

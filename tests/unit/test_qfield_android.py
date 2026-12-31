@@ -16,7 +16,7 @@ from qfield_testbed.deployment import Deployment, Testbed
 from qfield_testbed.errors import MaterializationUnavailableError, TestbedError, UnsupportedComponentError
 from qfield_testbed.provision.android_settings import merge_qfieldcloud_section
 from qfield_testbed.revisions import Revision
-from qfield_testbed.runtimes.shell import FakeRunner
+from qfield_testbed.runtimes.shell import Completed, FakeRunner
 from qfield_testbed.spec import ArtifactSource, BuildSource, DeploymentSpec, GitSource, ReleaseSource
 from qfield_testbed.state import Credentials
 from tests.unit.test_deployment import FakeQgis
@@ -342,10 +342,14 @@ def test_start_reinstalls_when_the_apk_changed(testbed: Testbed, android_runner:
 
 
 @pytest.mark.parametrize(
-    ("aapt2", "package"),
+    ("aapt2", "package", "conf"),
     [
-        ({"stdout": "ch.opengis.qfield_dev\n"}, "ch.opengis.qfield_dev"),  # what the CI of QField builds
-        ({"returncode": 127}, "ch.opengis.qfield"),  # another emulator image, without aapt2
+        (
+            {"stdout": "ch.opengis.qfield_dev\n"},
+            "ch.opengis.qfield_dev",
+            "QField Dev.conf",
+        ),  # what the CI of QField builds
+        ({"returncode": 127}, "ch.opengis.qfield", "QField.conf"),  # another emulator image, without aapt2
     ],
 )
 def test_the_package_is_the_one_of_the_apk(
@@ -357,11 +361,19 @@ def test_the_package_is_the_one_of_the_apk(
     *,
     aapt2: dict[str, Any],
     package: str,
+    conf: str,
 ) -> None:
     import qfield_testbed.provision.android_settings as mod  # noqa: PLC0415
 
     monkeypatch.setattr(mod.time, "sleep", lambda _: None)
     android_runner.reply(["docker", "exec", CONTAINER, "sh", "-c"], **aapt2)
+    path = f"/data/data/{package}/files/settings/OPENGIS.ch/{conf}"
+    version = f"dumpsys package {package} | grep versionName"
+    android_runner.responses[:0] = [
+        (lambda args: "find " in args[-1], Completed((), 0, path + "\n", "")),
+        (lambda args: args[-1] == version, Completed((), 0, "    versionName=master-dev\n", "")),
+        (lambda args: "dumpsys package" in args[-1], Completed((), 1, "", "")),  # no other QField is installed
+    ]
     component = _android(testbed, "artifact:master")
     (tmp_path / "q.apk").write_bytes(b"ci build")
     component.state.facts.update({"apk": str(tmp_path / "q.apk"), "apk_sha256": "new"})
@@ -373,8 +385,12 @@ def test_the_package_is_the_one_of_the_apk(
     assert any(f"dumpsys package {package} |" in command for command in commands)
     assert any(f"monkey -p {package} " in command for command in commands)
     assert component.describe()["package"] == package
-    assert component.state.facts["settings_file"] == mod.default_conf(package)
+    assert component.state.facts["settings_file"] == path
+    assert component.state.facts["installed_version"] == "master-dev"
     assert ("cannot read the application id" in caplog.text) == ("returncode" in aapt2)
+
+    component.start()  # the same APK is not installed again
+    assert len([c for c in android_runner.commands() if "adb install" in c]) == 1
 
 
 def test_wire_variants(testbed: Testbed, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:

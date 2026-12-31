@@ -35,6 +35,9 @@ def seed_qfield_settings(adb: Adb, url: str, username: str, package: str = PACKA
     adb.force_stop(package)
     # the file is named after the application: `QField.conf` for a release, `QField Dev.conf` for a CI build
     found = adb.find_files(f"/data/data/{package}", "QField*.conf")
+    if not found and package != PACKAGE:  # another name than `QField.conf`, which only the app knows
+        log.warning("%s has made no settings file yet; QField settings cannot be pre-filled", package)
+        return None
     conf = found[0] if found else default_conf(package)
     existing = adb.read_file(conf) if found else ""
     content = merge_qfieldcloud_section(existing, url, username)

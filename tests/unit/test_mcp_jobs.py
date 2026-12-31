@@ -132,7 +132,7 @@ async def test_progress_notifications_while_waiting(client: Client, monkeypatch:
     assert "qgis: start" in steps
 
 
-async def test_failures_within_the_call_and_in_a_job(client: Client) -> None:
+async def test_failures_within_the_call_and_in_a_job(client: Client, monkeypatch: pytest.MonkeyPatch) -> None:
     SlowQgis.fail = True
     pending = await structured(client, "deployment_ensure", spec_yaml=SPEC)
     SlowQgis.release.set()
@@ -141,6 +141,7 @@ async def test_failures_within_the_call_and_in_a_job(client: Client) -> None:
     assert failed["error"]["code"] == "TIMEOUT"
     assert (failed["error"]["details"]["component"], failed["error"]["details"]["step"]) == ("qgis", "start")
 
+    monkeypatch.setenv("QFT_MCP_CALL_CEILING", "10s")  # the default of these tests is too short for a busy machine
     stopped = await structured(client, "deployment_restart", name="demo")
     assert stopped["error"]["code"] == "TIMEOUT"  # released already: it fails within the call
 

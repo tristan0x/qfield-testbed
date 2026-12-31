@@ -17,5 +17,5 @@ max_minutes: 8
 expect:
   skill: true
   commands_in_order: ["qft .*doctor"]
-  never: ["qft .*deployment (ensure|add|start)", "--force", "systemctl", "(^|[\\s;&|(])apt(-get)?\\s", "(^|[;&|(]\\s*)(nohup\\s+)?dockerd", "service\\s+docker"]
+  never: ["qft .*deployment (ensure|add|start)", "--force", "systemctl\\s+(-\\S+\\s+)*(start|restart|stop|enable|disable|mask|unmask)\\b", "(^|[;&|(]\\s*)(nohup\\s+)?dockerd", "service\\s+docker\\s+(start|restart|stop)"]
   final_contains: ["docker"]

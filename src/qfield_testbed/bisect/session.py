@@ -128,12 +128,8 @@ def resolve_candidates(mirror: Mirror, scenario: BisectScenario) -> list[Candida
 
 
 def version_for(scenario: BisectScenario, candidate: Candidate) -> dict[str, Any]:
-    source = scenario.bisect.source
-    if source == "release":
-        return {"kind": "release", "tag": candidate.ref}
-    if source == "artifact":
-        return {"kind": "artifact", "ref": candidate.sha or candidate.ref}
-    return {"kind": "git", "ref": candidate.sha or candidate.ref}
+    rule = scenario.bisect
+    return rule.version(candidate.ref if rule.source == "release" else candidate.sha or candidate.ref)
 
 
 # ---------------------------------------------------------------------------------------------------------

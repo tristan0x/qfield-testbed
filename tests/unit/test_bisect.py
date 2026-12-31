@@ -8,7 +8,14 @@ import pytest
 
 from qfield_testbed.bisect.algorithm import Search, Verdict
 from qfield_testbed.bisect.scenario import BisectScenario
-from qfield_testbed.bisect.session import BisectSession, SessionStatus, repository_url, resolve_candidates
+from qfield_testbed.bisect.session import (
+    BisectSession,
+    Candidate,
+    SessionStatus,
+    repository_url,
+    resolve_candidates,
+    version_for,
+)
 from qfield_testbed.components import REGISTRY, register
 from qfield_testbed.deployment import Testbed
 from qfield_testbed.errors import NeedsHumanError, NotFoundError, SpecError, TestbedError, UsageError
@@ -121,6 +128,34 @@ def test_deployment_paths_are_relative_to_the_scenario_file(tmp_path: Path) -> N
     file.write_text(SCENARIO.replace("release:v4.23.1", "./qfieldsync"))
     spec = BisectScenario.from_file(file).deployment_spec({"kind": "git", "ref": "abc"})
     assert str(spec.qfieldsync.version) == f"worktree:{tmp_path}/qfieldsync"  # type: ignore[union-attr]
+
+
+ANDROID_SCENARIO = """\
+name: andro
+bisect:
+  component: qfield-android
+  good: v4.0.0
+  bad: master
+  source: artifact
+test:
+  manual: true
+"""
+
+
+def test_scenario_on_qfield_android_takes_the_ci_builds(tmp_path: Path) -> None:
+    file = tmp_path / "s.yaml"
+    file.write_text(ANDROID_SCENARIO)
+    scenario = BisectScenario.from_file(file)
+    spec = scenario.deployment_spec(version_for(scenario, Candidate(ref="master", sha="a" * 40, label="master")))
+    assert str(spec.qfield_android.version) == f"artifact:{'a' * 40}"  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("source", ["", "  source: git\n", "  source: release\n"])
+def test_scenario_on_qfield_android_refuses_the_other_sources(tmp_path: Path, source: str) -> None:
+    file = tmp_path / "s.yaml"
+    file.write_text(ANDROID_SCENARIO.replace("  source: artifact\n", source))
+    with pytest.raises(SpecError, match="write `source: artifact`"):
+        BisectScenario.from_file(file)
 
 
 def test_scenario_keeps_varying_component_options(tmp_path: Path) -> None:
@@ -347,7 +382,6 @@ def test_manual_session_prompts_and_pauses(testbed: Testbed, runner: FakeRunner,
 
 
 def test_repository_url_of_qfield_follows_the_configuration(testbed: Testbed) -> None:
-    # built directly: `from_file` checks the deployment with a `git:` version, which qfield-android does not accept
     scenario = BisectScenario.model_validate(
         {
             "name": "q",

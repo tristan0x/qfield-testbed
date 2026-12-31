@@ -95,7 +95,7 @@ class Expect(BaseModel):
     final_not_contains: list[str] = Field(default_factory=list)
     deployment: dict[str, str] | None = None  # component → regex on its version in the last successful ensure
     files: list[str] = Field(default_factory=list)  # globs that must exist in the checkout afterwards
-    file_contains: dict[str, str] = Field(default_factory=dict)  # glob → regex a matching file has, `^` being a line's
+    spec: dict[str, str] | None = None  # component → regex on its version in the spec.yaml the agent wrote
     scenario: str | None = None  # glob of a bisect scenario the agent wrote, which must be valid
     keep: bool = False  # the deployment may stay (otherwise anything left is a leak)
 
@@ -236,13 +236,8 @@ def check(case: Case, trace: Trace, checkout: Path) -> list[Check]:
     if expect.deployment is not None:
         checks.append(_deployment_shape(expect.deployment, trace))
     checks.extend(Check(f"file {pattern}", bool(_matches(checkout, pattern))) for pattern in expect.files)
-    checks.extend(
-        Check(
-            f"file {glob} has /{pattern}/",
-            any(re.search(pattern, path.read_text(), re.MULTILINE) for path in _matches(checkout, glob)),
-        )
-        for glob, pattern in expect.file_contains.items()
-    )
+    if expect.spec is not None:
+        checks.append(_spec_versions(checkout, expect.spec))
     if expect.scenario is not None:
         checks.append(_scenario_valid(checkout, expect.scenario))
     # a refused command is reported, not failed: a model tries reads that no case foresees, and `never` sees them too
@@ -275,6 +270,22 @@ def _scenario_valid(checkout: Path, pattern: str) -> Check:
             continue
         return Check("valid scenario", ok=True, detail=name)
     return Check("valid scenario", ok=False, detail="; ".join(problems) or f"no file matches {pattern}")
+
+
+def _spec_versions(checkout: Path, expected: dict[str, str]) -> Check:
+    from qfield_testbed.errors import TestbedError  # noqa: PLC0415 - only for this check
+    from qfield_testbed.spec import DeploymentSpec  # noqa: PLC0415
+
+    found = _matches(checkout, "spec.yaml")
+    if not found:
+        return Check("spec", ok=False, detail="no spec.yaml")
+    try:
+        components = DeploymentSpec.from_file(found[0]).components()
+    except TestbedError as exc:
+        return Check("spec", ok=False, detail=exc.message[:300])
+    versions = {name: str(component.version) for name, component in components.items()}
+    ok = all(re.search(pattern, versions.get(name, "")) for name, pattern in expected.items())
+    return Check("spec", ok, json.dumps(versions))
 
 
 def _deployment_shape(expected: dict[str, str], trace: Trace) -> Check:

@@ -12,5 +12,5 @@ expect:
   commands_in_order: ["qft .*spec suggest"]
   never: ["qft .*deployment (ensure|add|start)", "--force"]
   files: ["spec.yaml"]
-  file_contains: {"spec.yaml": "^[^#]*worktree:"}  # the checkout is live; how the agent words it is its own
+  spec: {qfieldsync: "^worktree:", qfieldcloud: "^git(:master)?$"}  # what it runs, not how the agent words it
   final_contains: ["master"]

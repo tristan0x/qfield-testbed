@@ -273,9 +273,23 @@ def test_android_seed_merges_into_found_file(runner: FakeRunner) -> None:
 
 
 @pytest.mark.usefixtures("no_sleep")
+def test_android_seed_writes_the_file_of_a_ci_build(runner: FakeRunner) -> None:
+    package = "ch.opengis.qfield_dev"
+    conf = f"/data/data/{package}/files/settings/OPENGIS.ch/QField Dev.conf"
+    runner.reply_when(lambda args: args[-1] == "id", stdout="uid=0(root) gid=0(root)")
+    runner.reply_when(lambda args: "find " in args[-1] and "QField*.conf" in args[-1], stdout=conf + "\n")
+    assert android_settings.seed_qfield_settings(Adb(runner, "emu"), URL, "testbed", package) == conf
+    write = next(call.args[-1] for call in runner.calls if "printf" in call.args[-1])
+    assert "QField Dev.conf" in write
+    assert package in write
+
+
+@pytest.mark.usefixtures("no_sleep")
 def test_android_seed_defaults_to_known_path(runner: FakeRunner) -> None:
     runner.reply_when(lambda args: args[-1] == "id", stdout="uid=0(root) gid=0(root)")
-    assert android_settings.seed_qfield_settings(Adb(runner, "emu"), URL, "testbed") == android_settings.DEFAULT_CONF
+    assert android_settings.seed_qfield_settings(Adb(runner, "emu"), URL, "testbed") == android_settings.default_conf(
+        android_settings.PACKAGE
+    )
     assert not any("cat " in command for command in runner.commands())
     write = next(call.args[-1] for call in runner.calls if "printf" in call.args[-1])
     assert write.startswith("su root sh -c 'mkdir -p /data/data/ch.opengis.qfield/files/settings/OPENGIS.ch")

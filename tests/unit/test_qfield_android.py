@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -87,7 +88,9 @@ def test_release_apk_is_cached_installed_and_seeded(
     import qfield_testbed.provision.android_settings as mod  # noqa: PLC0415
 
     monkeypatch.setattr(
-        mod, "seed_qfield_settings", lambda adb, url, username: mod.DEFAULT_CONF if adb.root() else None
+        mod,
+        "seed_qfield_settings",
+        lambda adb, url, username, package: mod.default_conf(package) if adb.root() else None,
     )
     testbed.paths.ensure()
     # the APK is already in the cache: no gh download
@@ -336,6 +339,42 @@ def test_start_reinstalls_when_the_apk_changed(testbed: Testbed, android_runner:
     assert any("adb install -r -g /tmp/qfield.apk" in cmd for cmd in android_runner.commands())
     assert component.state.facts["installed_sha256"] == "new"
     assert component.state.facts["installed_version"] == "4.3.5"
+
+
+@pytest.mark.parametrize(
+    ("aapt2", "package"),
+    [
+        ({"stdout": "ch.opengis.qfield_dev\n"}, "ch.opengis.qfield_dev"),  # what the CI of QField builds
+        ({"returncode": 127}, "ch.opengis.qfield"),  # another emulator image, without aapt2
+    ],
+)
+def test_the_package_is_the_one_of_the_apk(
+    testbed: Testbed,
+    android_runner: FakeRunner,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    aapt2: dict[str, Any],
+    package: str,
+) -> None:
+    import qfield_testbed.provision.android_settings as mod  # noqa: PLC0415
+
+    monkeypatch.setattr(mod.time, "sleep", lambda _: None)
+    android_runner.reply(["docker", "exec", CONTAINER, "sh", "-c"], **aapt2)
+    component = _android(testbed, "artifact:master")
+    (tmp_path / "q.apk").write_bytes(b"ci build")
+    component.state.facts.update({"apk": str(tmp_path / "q.apk"), "apk_sha256": "new"})
+    component.ctx.state.credentials = Credentials(username="testbed", password="pw")
+    component.start()
+    component.wire()
+
+    commands = android_runner.commands()
+    assert any(f"dumpsys package {package} |" in command for command in commands)
+    assert any(f"monkey -p {package} " in command for command in commands)
+    assert component.describe()["package"] == package
+    assert component.state.facts["settings_file"] == mod.default_conf(package)
+    assert ("cannot read the application id" in caplog.text) == ("returncode" in aapt2)
 
 
 def test_wire_variants(testbed: Testbed, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:

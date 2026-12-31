@@ -49,6 +49,11 @@ class QFieldAndroid(Component):
     def repo(self) -> str:
         return owner_repo(self.spec.repo or self.ctx.config.repositories.qfield)
 
+    @property
+    def package(self) -> str:
+        """The application id of the installed APK."""
+        return str(self.state.facts.get("package", android_settings.PACKAGE))
+
     def backend(self) -> AndroidEmulatorBackend:
         return AndroidEmulatorBackend(
             runner=self.ctx.runner,
@@ -182,13 +187,17 @@ class QFieldAndroid(Component):
         adb.wait_for_boot()
         apk = Path(self.state.facts["apk"])
         if self.state.facts.get("installed_sha256") != self.state.facts.get("apk_sha256") or not adb.installed_version(
-            android_settings.PACKAGE
+            self.package
         ):
             log.info("installing %s", apk.name)
             adb.copy_in(apk, "/tmp/qfield.apk")  # noqa: S108 - path inside the emulator container
             adb.install("/tmp/qfield.apk")  # noqa: S108
+            package = adb.package_name("/tmp/qfield.apk")  # noqa: S108
+            if package is None:
+                log.warning("cannot read the application id of %s: taking %s", apk.name, android_settings.PACKAGE)
+            self.state.facts["package"] = package or android_settings.PACKAGE
             self.state.facts["installed_sha256"] = self.state.facts.get("apk_sha256")
-        self.state.facts["installed_version"] = adb.installed_version(android_settings.PACKAGE)
+        self.state.facts["installed_version"] = adb.installed_version(self.package)
 
     def health(self, timeout: float = 600) -> None:
         self.backend().adb().wait_for_boot(timeout)
@@ -202,7 +211,7 @@ class QFieldAndroid(Component):
         if not self.spec.seed_settings:
             return
         try:
-            conf = android_settings.seed_qfield_settings(self.backend().adb(), url, credentials.username)
+            conf = android_settings.seed_qfield_settings(self.backend().adb(), url, credentials.username, self.package)
         except TestbedError as exc:
             log.warning("could not seed QField settings: %s", exc)
             conf = None
@@ -241,6 +250,7 @@ class QFieldAndroid(Component):
             "adb_connect": backend.adb_connect,
             "qfieldcloud_url": facts.get("qfieldcloud_url", QFIELDCLOUD_URL_FROM_ANDROID),
             "apk": facts.get("apk"),
+            "package": self.package,
             "installed_version": facts.get("installed_version"),
             "settings_file": facts.get("settings_file"),
             "device": self.spec.device,

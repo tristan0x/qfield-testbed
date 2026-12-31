@@ -25,7 +25,8 @@ Inside Android, `10.0.2.2` is the emulator host — here the container — so QF
 ## Wiring
 
 After boot (`sys.boot_completed` and a focused launcher), the APK is installed with `adb install -r -g`; the
-same APK is not reinstalled on the next start. With `seed_settings: true` the app is launched once so its data
+same APK is not reinstalled on the next start. Its application id is read from the APK, because CI builds do not have
+the one of the releases (`ch.opengis.qfield_dev` for `master`): `package` in `qft deployment show` gives it. With `seed_settings: true` the app is launched once so its data
 directory exists, then `QField.conf` (QSettings, INI format, `OPENGIS.ch/QField.conf` under the app's private
 `files/.config`) gets `[QFieldCloud] url=…`, `username=…` written as root and chowned back to the app user. When
 seeding is impossible (no root, unexpected paths) the manual steps are printed: open QFieldCloud in QField,

@@ -19,8 +19,8 @@ qft --json deployment ensure big qfield-android=. --timeout 6h    # builds this 
 - The app is installed and pointed at the deployment's QFieldCloud (`http://10.0.2.2:8000/` inside the
   emulator) with the test account's username; the password is typed in the app.
 - `data.components.qfield-android.adb` is the `adb` command line for the emulator: run it as
-  `qft --json deployment run NAME -- docker exec <container> adb shell pidof ch.opengis.qfield`, words written out
-  (not `$QFT_QFIELD_ANDROID_ADB`, which only exists inside the command). Install, `logcat`, screenshots
+  `qft --json deployment run NAME -- docker exec <container> adb shell pidof PACKAGE`, words written out
+  (not `$QFT_QFIELD_ANDROID_ADB`, which only exists inside the command); PACKAGE is `package`, next to `adb`. Install, `logcat`, screenshots
   (`exec-out screencap -p`), input events; `adb shell su 0 cat <settings_file>` shows the app's settings.
 - A human can watch and drive it: `qft deployment launch NAME android` opens noVNC.
 

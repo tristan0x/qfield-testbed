@@ -77,6 +77,7 @@ With `qgis: host` and no display (SSH session, CI, an agent's shell), the launch
 | `QFT_QFIELD_ANDROID_NOVNC_URL` | the emulator screen in a browser |
 | `QFT_QFIELD_ANDROID_QFIELDCLOUD_URL` | the server URL as seen from Android |
 | `QFT_QFIELD_ANDROID_APK`, `QFT_QFIELD_ANDROID_INSTALLED_VERSION` | the installed build |
+| `QFT_QFIELD_ANDROID_PACKAGE` | the application id of that build: `ch.opengis.qfield` for a release, `ch.opengis.qfield_dev` for a CI build of `master` |
 | `QFT_QFIELD_ANDROID_SETTINGS_FILE` | the pre-seeded app settings |
 | `QFT_QFIELD_ANDROID_DEVICE`, `QFT_QFIELD_ANDROID_IMAGE` | emulated device and emulator image |
 | `QFT_QFIELD_ANDROID_LAUNCHER` | opens the emulator UI |

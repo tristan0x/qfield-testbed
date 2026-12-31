@@ -57,6 +57,14 @@ class Adb:
     def install(self, apk_in_container: str) -> None:
         self.run("install", "-r", "-g", apk_in_container, timeout=600)
 
+    def package_name(self, apk_in_container: str) -> str | None:
+        """The application id of an APK, read with the `aapt2` of the emulator image; None when it has none."""
+        script = (
+            f'"$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -n 1)" dump packagename {shlex.quote(apk_in_container)}'
+        )
+        result = self.runner.run(["docker", "exec", self.container, "sh", "-c", script], check=False, timeout=60)
+        return (result.stdout.strip() or None) if result.returncode == 0 else None
+
     def installed_version(self, package: str) -> str | None:
         out = self.shell(f"dumpsys package {package} | grep versionName", check=False)
         return out.split("=", 1)[1].strip() if "=" in out else None

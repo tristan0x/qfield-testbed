@@ -418,6 +418,17 @@ def test_stop_reset_remove_logs_health(testbed: Testbed, android_runner: FakeRun
     assert any("getprop sys.boot_completed" in c for c in android_runner.commands())
 
 
+def test_a_start_never_reuses_a_stopped_container(testbed: Testbed, android_runner: FakeRunner) -> None:
+    backend = _android(testbed, "release:v4.3.5").backend()
+    backend.render(image="emulator", device="Nexus 5")
+    compose = yaml.safe_load(backend.compose_file.read_text())
+    assert compose["services"]["android"]["volumes"] == ["android:/home/androidusr"]  # the device outlives it
+    assert "android" in compose["volumes"]
+    backend.start()
+    commands = [c.split(" -f ", 1)[1] for c in android_runner.commands() if c.startswith("docker compose -p qft-a-tb")]
+    assert [c.split(" ", 1)[1] for c in commands] == ["rm -f", "up -d --remove-orphans --no-build"]
+
+
 def test_describe_defaults_before_start(testbed: Testbed) -> None:
     info = _android(testbed, "release:v4.3.5").describe()
     assert info["qfieldcloud_url"] == "http://10.0.2.2:8000/"

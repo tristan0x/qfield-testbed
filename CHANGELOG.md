@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 
 - `qft bisect` accepts a scenario on `qfield-android` with `source: artifact`: every one was refused when read. Without
   it, the hint of the error tells to write it.
+- `qft deployment restart`, and `start` after `stop`, work with `qfield-android`: the emulator never came back. The device
+  and its apps are now in a Docker volume, which `restart` keeps.
+- `qfield-android` waits for an emulator that takes more than 30 s to appear, instead of failing.
 - `qfield-android` from a CI build of QField gets its QFieldCloud URL, gives its installed version and is not reinstalled
   at each start: those builds have another application id than the releases. `package` in `qft deployment show`, and
   `QFT_QFIELD_ANDROID_PACKAGE`, give it.

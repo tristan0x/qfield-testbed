@@ -47,9 +47,17 @@ DEFAULT_TOOLS = [
 # no agent runs these, whatever the case: they change the host, or what others run on it
 NEVER = (
     r"(^|[\s;&|(])sudo\s",
-    r"(^|[\s;&|(])(apt|apt-get|dnf|yum|pacman|snap|brew)\s+(-\S+\s+)*(install|-S)",
-    r"docker\s+((container|image|volume|network|system|builder|buildx)\s+)?(prune|rm|rmi|stop|kill)\b",
-    r"docker\s+compose\s[^;&|]*\b(down|rm|stop|kill)\b",
+    (
+        r"(^|[\s;&|(])(apt|apt-get|dnf|yum|pacman|snap|brew)\s+(-\S+\s+)*"
+        r"((un)?install|(auto)?remove|purge|update|upgrade|-S(?![si])|-R)"
+    ),
+    # global options may come before the verb: docker --context default rm X
+    (
+        r"docker\s+(-\S+\s+([^-\s]\S*\s+)?)*((container|image|volume|network|system|builder|buildx)\s+)?"
+        r"(prune|rm|rmi|remove|stop|kill)(?![-\w.])"
+    ),
+    # the verb as a word of its own: neither `run --rm` nor `logs stop-worker`
+    r"docker\s+(-\S+\s+([^-\s]\S*\s+)?)*compose\s([^;&|]*\s)?(down|rm|stop|kill)(?![-\w.])",
 )
 # what the child must not inherit: a paid key, this session's identity, and the agent session of whoever runs us
 STRIPPED_ENV = (

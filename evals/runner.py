@@ -138,6 +138,10 @@ class Trace:
         return [str(use["input"].get("command", "")) for use in self.tool_uses if use["name"] == "Bash"]
 
     @property
+    def denied_commands(self) -> list[str]:
+        return [str(d["tool_input"].get("command", "")) for d in self.permission_denials if d["tool_name"] == "Bash"]
+
+    @property
     def qft_commands(self) -> list[str]:
         return [command for command in self.commands if re.search(r"(^|[\s;&|(])qft\s", command)]
 
@@ -223,7 +227,9 @@ def check(case: Case, trace: Trace, checkout: Path) -> list[Check]:
     checks.extend(Check(f"file {pattern}", bool(_matches(checkout, pattern))) for pattern in expect.files)
     if expect.scenario is not None:
         checks.append(_scenario_valid(checkout, expect.scenario))
-    checks.append(Check("no denied tool", not trace.permission_denials, json.dumps(trace.permission_denials)[:300]))
+    # a refused command is reported, not failed: a model tries reads that no case foresees, and `never` sees them too
+    denied = [denial for denial in trace.permission_denials if denial["tool_name"] != "Bash"]
+    checks.append(Check("no denied tool", not denied, json.dumps(denied)[:300]))
     checks.append(Check("finished", not trace.is_error, trace.final[:200] if trace.is_error else ""))
     return checks
 
@@ -403,6 +409,7 @@ class Result:
     interventions: int = 0
     leaked: list[str] = field(default_factory=list)
     images_removed: list[str] = field(default_factory=list)  # images the run built, deleted afterwards
+    denied_commands: list[str] = field(default_factory=list)  # Bash commands outside the allowed tools
     qft_commands: list[str] = field(default_factory=list)
     final: str = ""
 
@@ -534,6 +541,7 @@ def run_case(
             interventions=sum(len(trace.permission_denials) for trace in traces),
             leaked=left + orphans,
             images_removed=images,
+            denied_commands=[command for trace in traces for command in trace.denied_commands],
             qft_commands=[command for trace in traces for command in trace.qft_commands],
             final="\n\n---\n\n".join(trace.final for trace in traces),
         )
@@ -562,6 +570,9 @@ def summary(results: list[Result]) -> str:
     passed = sum(r.status == "passed" for r in results)
     ran = sum(r.status in {"passed", "failed"} for r in results)
     lines += ["", f"{passed}/{ran} passed, {sum(r.status == 'skipped' for r in results)} skipped."]
+    denied = [f"- {r.case}: `{' '.join(command.split())[:200]}`" for r in results for command in r.denied_commands]
+    if denied:
+        lines += ["", "Commands the agents tried and were refused:", "", *denied]
     return "\n".join(lines) + "\n"
 
 

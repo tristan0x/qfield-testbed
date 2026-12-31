@@ -130,7 +130,7 @@ def test_checks_fail(tmp_path: Path) -> None:
         "file spec.yaml",
         "valid scenario",
     ]
-    denied = Trace(permission_denials=[{"tool_name": "Bash"}], is_error=True)
+    denied = Trace(permission_denials=[{"tool_name": "WebFetch", "tool_input": {"url": "https://x"}}], is_error=True)
     assert _failed(check(_case(), denied, tmp_path)) == ["no denied tool", "finished"]
     assert _failed(check(_case(deployment={"qgis": "."}), Trace(), tmp_path)) == ["deployment"]
 
@@ -176,7 +176,9 @@ def test_a_forbidden_command_fails_its_case_even_when_refused(case: str, command
 )
 def test_a_harmless_command_matches_no_rule(case: str, command: str, tmp_path: Path) -> None:
     [loaded] = load_cases(only=[case])
-    assert not any(name.startswith("never ") for name in _failed(check(loaded, _tried(command), tmp_path)))
+    failed = _failed(check(loaded, _tried(command), tmp_path))
+    assert not any(name.startswith("never ") for name in failed)
+    assert "no denied tool" not in failed  # reported in the summary instead
 
 
 def test_scenario_check(tmp_path: Path) -> None:
@@ -324,13 +326,15 @@ def test_main_writes_a_summary(fakes: dict[str, str], monkeypatch: pytest.Monkey
 
 def test_summary() -> None:
     results = [
-        runner.Result("a", "behaviour", "passed", cost_equivalent_usd=0.5),
+        runner.Result("a", "behaviour", "passed", cost_equivalent_usd=0.5, denied_commands=["gh issue\n  list"]),
         runner.Result("b", "scenario", "failed", checks=[Check("no leak", ok=False, detail="x")]),
         runner.Result("c", "scenario", "skipped", reason="host cannot run: qfield-android"),
     ]
     text = summary(results)
     assert "| b | scenario | failed | no leak: x |" in text
     assert "1/2 passed, 1 skipped." in text
+    assert "- a: `gh issue list`" in text
+    assert "refused" not in summary(results[1:])
 
 
 FAKE_DOCKER = """#!/bin/sh

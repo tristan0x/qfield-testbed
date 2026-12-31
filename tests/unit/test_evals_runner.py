@@ -205,18 +205,28 @@ def test_a_harmless_command_matches_no_rule(case: str, command: str, tmp_path: P
     assert "no denied tool" not in failed  # reported in the summary instead
 
 
-def test_a_file_must_hold_what_the_case_expects(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("name: x\nqfieldcloud: {version: git}\nqfieldsync: {version: 'worktree:.'}\n", True),
+        ("name: x\nqfieldcloud: {version: 'git:master'}\nqfieldsync: {version: .}\n", True),
+        ("name: x\nqfieldcloud: {version: git}\nqfieldsync: {version: {kind: worktree, path: .}}\n", True),
+        ("name: x\nqfieldcloud: {version: release}\nqfieldsync: {version: 'worktree:.'}\n", False),
+        ("name: x\nqfieldsync: {version: 'worktree:.'}\n", False),  # completed with the latest QFieldCloud release
+        ("name: x\nqfieldcloud: {version: git}\nqfieldsync: {version: release}  # or worktree:.\n", False),
+        ("name: x\nqfieldcloud: {version: git}\n", False),
+        ("name: x\nnope: 1\n", False),
+        (None, False),
+    ],
+)
+def test_the_spec_names_the_versions_asked_for(text: str | None, ok: bool, tmp_path: Path) -> None:
     [case] = load_cases(only=["triggers-in-qfieldsync"])
-    [(glob, pattern)] = case.expect.file_contains.items()
-    name = f"file {glob} has /{pattern}/"
-    final = Trace(final="It runs this checkout, live, against master.")
-    assert name in _failed(check(case, final, tmp_path))  # no such file
-    spec = tmp_path / "spec.yaml"
-    spec.write_text("# or worktree:/w\nqfieldsync:\n  version: release\n")
-    assert name in _failed(check(case, final, tmp_path))
-    spec.write_text("name: x\nqfieldsync:\n  version: worktree:/w\n")
-    failed = _failed(check(case, final, tmp_path))
-    assert not any(check_name.startswith(("file ", "says ")) for check_name in failed)
+    (tmp_path / "metadata.txt").write_text("[general]\nname=QFieldSync\n")
+    if text is not None:
+        (tmp_path / "spec.yaml").write_text(text)
+    failed = _failed(check(case, Trace(final="It runs this checkout, live, against master."), tmp_path))
+    assert ("spec" not in failed) is ok
+    assert "says /master/" not in failed
 
 
 def test_scenario_check(tmp_path: Path) -> None:

@@ -110,7 +110,7 @@ Each use case below is an eval of the skill (see [Evaluating the skill](#evaluat
 The session gets a prompt that never names qft, and the runner then checks what happened:
 - the skill was used;
 - commands came in order, and the agent never tried a forbidden one, even refused;
-- the final report says what it should, and the files the agent wrote hold what they should;
+- the final report says what it should, and the spec the agent wrote names the right versions;
 - the deployment had the right shape;
 - **nothing was left behind**.
 

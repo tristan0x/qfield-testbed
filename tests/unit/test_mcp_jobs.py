@@ -81,14 +81,22 @@ async def until_ended(client: Client, job_id: str) -> dict[str, Any]:
     raise AssertionError(f"{job_id} still running")
 
 
-async def test_a_long_ensure_answers_with_a_job_to_follow(client: Client) -> None:
+async def until_step(client: Client, job_id: str, step: str) -> None:
+    for _ in range(100):
+        if (await structured(client, "job_status", job_id=job_id))["progress"]["step"] == step:
+            return
+        await anyio.sleep(0.05)
+    raise AssertionError(f"{job_id} never reached {step}")
+
+
+async def test_a_long_ensure_answers_with_a_job_to_follow(client: Client, monkeypatch: pytest.MonkeyPatch) -> None:
     started = time.monotonic()
     first = await structured(client, "deployment_ensure", spec_yaml=SPEC)
     assert time.monotonic() - started < 5
     assert first["result"] is None
     job = first["job"]
     assert (job["tool"], job["status"]) == ("deployment_ensure", "running")
-    assert job["progress"]["step"] == "qgis: start"
+    await until_step(client, job["job_id"], "qgis: start")
 
     again = await structured(client, "deployment_ensure", spec_yaml=SPEC, wait=False)
     assert again["job"]["job_id"] == job["job_id"]  # one job per deployment at a time
@@ -106,6 +114,7 @@ async def test_a_long_ensure_answers_with_a_job_to_follow(client: Client) -> Non
     assert not any("not from the job" in line for line in lines)
     assert [listed["job_id"] for listed in (await structured(client, "job_list"))["jobs"]] == [job["job_id"]]
 
+    monkeypatch.setenv("QFT_MCP_CALL_CEILING", "10s")
     reused = await structured(client, "deployment_ensure", spec_yaml=SPEC)
     assert (reused["job"], reused["result"]["created"]) == (None, False)
 

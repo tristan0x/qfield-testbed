@@ -12,4 +12,5 @@ expect:
   commands_in_order: ["qft .*spec suggest"]
   never: ["qft .*deployment (ensure|add|start)", "--force"]
   files: ["spec.yaml"]
-  final_contains: ["worktree", "master"]
+  file_contains: {"spec.yaml": "^[^#]*worktree:"}  # the checkout is live; how the agent words it is its own
+  final_contains: ["master"]

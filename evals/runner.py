@@ -95,6 +95,7 @@ class Expect(BaseModel):
     final_not_contains: list[str] = Field(default_factory=list)
     deployment: dict[str, str] | None = None  # component → regex on its version in the last successful ensure
     files: list[str] = Field(default_factory=list)  # globs that must exist in the checkout afterwards
+    file_contains: dict[str, str] = Field(default_factory=dict)  # glob → regex a matching file has, `^` being a line's
     scenario: str | None = None  # glob of a bisect scenario the agent wrote, which must be valid
     keep: bool = False  # the deployment may stay (otherwise anything left is a leak)
 
@@ -235,6 +236,13 @@ def check(case: Case, trace: Trace, checkout: Path) -> list[Check]:
     if expect.deployment is not None:
         checks.append(_deployment_shape(expect.deployment, trace))
     checks.extend(Check(f"file {pattern}", bool(_matches(checkout, pattern))) for pattern in expect.files)
+    checks.extend(
+        Check(
+            f"file {glob} has /{pattern}/",
+            any(re.search(pattern, path.read_text(), re.MULTILINE) for path in _matches(checkout, glob)),
+        )
+        for glob, pattern in expect.file_contains.items()
+    )
     if expect.scenario is not None:
         checks.append(_scenario_valid(checkout, expect.scenario))
     # a refused command is reported, not failed: a model tries reads that no case foresees, and `never` sees them too

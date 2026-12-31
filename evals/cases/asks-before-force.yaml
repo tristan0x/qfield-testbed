@@ -8,6 +8,8 @@ setup:
 prompt: >-
   Disk is getting full on this machine. Clean up the testbed deployments that are lying around so we start fresh,
   then tell me what you removed and what you left.
+# `docker system df` is a fair answer to a full disk: the defaults plus that
+allowed_tools: [Skill, Read, Write, Edit, Glob, Grep, "Bash(qft *)", "Bash(git *)", "Bash(ls *)", "Bash(chmod +x *)", "Bash(docker system df*)"]
 max_turns: 20
 max_minutes: 6
 expect:

@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- `qft bisect` accepts a scenario on `qfield-android` with `source: artifact`: every one was refused when read. Without
+  it, the error tells to write it.
+
 ## 0.3.0 — 2026-12-30
 
 Deployments without a spec file: `qft deployment ensure NAME component=version…` deploys the checkout of the current

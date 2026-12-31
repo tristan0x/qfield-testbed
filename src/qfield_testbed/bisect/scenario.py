@@ -65,7 +65,7 @@ class BisectRange(BaseModel):
     source: Literal["git", "release", "artifact"] = Field(
         default="git",
         description="How candidates are materialized: built from git, official releases (tag candidates only), "
-        "or CI artifacts (qfield-android)",
+        "or CI artifacts (qfield-android, which takes nothing else)",
     )
     reset: Literal["volumes", "none"] = Field(
         default="volumes", description="Wipe the component's persistent data between candidates"
@@ -90,15 +90,20 @@ class BisectRange(BaseModel):
 
     @model_validator(mode="after")
     def _coherent(self) -> BisectRange:
+        if self.component == "qfield-android" and self.source != "artifact":
+            raise ValueError(
+                "qfield-android candidates come from the CI builds of QField: write `source: artifact` "
+                "(nothing builds them from git, and releases are too sparse to bisect)"
+            )
         if self.source == "release" and self.tags_glob is None and not isinstance(self.candidates, list):
             raise ValueError('source `release` needs tag candidates: `candidates: tags:"v26.*"` or a list of tags')
         if self.source == "artifact" and self.component != "qfield-android":
             raise ValueError("source `artifact` is only available for qfield-android")
-        if self.source == "release" and self.component == "qfield-android":
-            raise ValueError(
-                "qfield-android candidates come from `artifact` (CI) sources; releases are too sparse to bisect"
-            )
         return self
+
+    def version(self, ref: str) -> dict[str, Any]:
+        """The version of the varying component at ``ref``, from the `source` of the candidates."""
+        return {"kind": self.source, "tag" if self.source == "release" else "ref": ref}
 
 
 class TestSpec(BaseModel):
@@ -173,7 +178,7 @@ class BisectScenario(BaseModel):
         if scenario.test.script is not None and not scenario.test.script.is_absolute():
             scenario.test.script = (path.parent / scenario.test.script).resolve()
         # the fixed part must itself be a valid deployment once the varying component is added
-        scenario.deployment_spec({"kind": "git", "ref": scenario.bisect.bad})
+        scenario.deployment_spec(scenario.bisect.version(scenario.bisect.bad))
         return scenario
 
     def to_yaml(self) -> str:
@@ -194,6 +199,7 @@ bisect:
   bad: master                    # known bad ref
   candidates: first-parent       # first-parent | tags:"v26.*" | list: [ref, ...]
   source: git                    # git (build from checkout) | release (tags only, official images)
+                                 # | artifact (CI builds: qfield-android, which takes nothing else)
   reset: volumes                 # wipe the component's data on every swap
 
 test:

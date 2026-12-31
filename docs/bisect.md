@@ -19,6 +19,7 @@ bisect:
   bad: master                    # a ref known bad
   candidates: first-parent       # first-parent (default) | tags:"v26.*" | list: [ref, ref, …]
   source: git                    # git = build each candidate from a checkout | release = official images (tags only)
+                                 # artifact = CI builds, for qfield-android only, which takes nothing else
   reset: volumes                 # wipe the component's data on each swap (default) | none
 test:
   script: ./tests/repro.sh       # exit 0 = good, 125 = skip, anything else = bad, ≥ 128 aborts the session

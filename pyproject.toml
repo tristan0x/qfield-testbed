@@ -1,6 +1,6 @@
 [project]
 name = "qfield-testbed"
-version = "0.3.0"
+version = "0.3.1"
 description = "Generate sandboxed QGIS / QFieldSync / QFieldCloud / QField deployments and bisect regressions across them"
 readme = "README.md"
 license = "MIT"

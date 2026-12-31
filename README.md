@@ -24,7 +24,7 @@ or QFieldSync release, or a QField commit or pull request through the build its 
 [`gh`](https://cli.github.com/) CLI logged in.
 
 ```sh
-uv tool install git+https://github.com/tristan0x/qfield-testbed@v0.3.0  # or: uv sync && uv run qft …
+uv tool install git+https://github.com/tristan0x/qfield-testbed@v0.3.1  # or: uv sync && uv run qft …
 qft doctor                                                           # what this host can run
 qft deployment ensure smoke release                                  # QFieldCloud, QGIS, QFieldSync: latest releases
 qft deployment show smoke                                            # URLs, ports, test account

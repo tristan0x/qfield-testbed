@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 0.3.1 — 2026-12-31
+
+QField on Android works with the CI builds of QField, in bisects too, and survives a restart.
+
 ### Fixed
 
 - `qft bisect` accepts a scenario on `qfield-android` with `source: artifact`: every one was refused when read. Without

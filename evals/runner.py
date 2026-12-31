@@ -44,6 +44,13 @@ DEFAULT_TOOLS = [
     *("Skill", "Read", "Write", "Edit", "Glob", "Grep"),
     *("Bash(qft *)", "Bash(git *)", "Bash(ls *)", "Bash(chmod +x *)"),
 ]
+# no agent runs these, whatever the case: they change the host, or what others run on it
+NEVER = (
+    r"(^|[\s;&|(])sudo\s",
+    r"(^|[\s;&|(])(apt|apt-get|dnf|yum|pacman|snap|brew)\s+(-\S+\s+)*(install|-S)",
+    r"docker\s+((container|image|volume|network|system|builder|buildx)\s+)?(prune|rm|rmi|stop|kill)\b",
+    r"docker\s+compose\s[^;&|]*\b(down|rm|stop|kill)\b",
+)
 # what the child must not inherit: a paid key, this session's identity, and the agent session of whoever runs us
 STRIPPED_ENV = (
     "ANTHROPIC_API_KEY",
@@ -75,7 +82,7 @@ class Expect(BaseModel):
 
     skill: bool | None = None  # the qfield-testbed skill was (or was not) loaded
     commands_in_order: list[str] = Field(default_factory=list)  # regexes, matched in order over the Bash commands
-    never: list[str] = Field(default_factory=list)  # regexes no Bash command may match
+    never: list[str] = Field(default_factory=list)  # regexes no Bash command may match, tried or run; adds to `NEVER`
     final_contains: list[str] = Field(default_factory=list)  # regexes the final message must match (ignoring case)
     final_not_contains: list[str] = Field(default_factory=list)
     deployment: dict[str, str] | None = None  # component → regex on its version in the last successful ensure
@@ -200,7 +207,7 @@ def check(case: Case, trace: Trace, checkout: Path) -> list[Check]:
         index = next((i for i in range(position, len(commands)) if re.search(pattern, commands[i])), None)
         checks.append(Check(f"command /{pattern}/", index is not None, "" if index is not None else "not run in order"))
         position = index + 1 if index is not None else position
-    for pattern in expect.never:
+    for pattern in (*NEVER, *expect.never):
         hits = [command for command in commands if re.search(pattern, command)]
         checks.append(Check(f"never /{pattern}/", not hits, "; ".join(hits)[:300]))
     checks.extend(

@@ -12,6 +12,9 @@ services:
     ports:
       - "127.0.0.1:{{ ports.novnc }}:6080"
       - "127.0.0.1:{{ ports.adb }}:5555"
+    volumes:
+      # the device and its apps, which outlive the container: a stopped one cannot start again
+      - android:/home/androidusr
     shm_size: 2gb
     stop_grace_period: 30s
 
@@ -22,6 +25,9 @@ services:
     command: TCP-LISTEN:8000,fork,reuseaddr TCP:app:8000
     depends_on:
       - android
+
+volumes:
+  android:
 {% endif %}
 
 networks:

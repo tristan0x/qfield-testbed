@@ -343,6 +343,20 @@ def test_adb_wait_for_boot_waits_for_launcher() -> None:
     assert runner.scripts == {"getprop": [], "mCurrentFocus": []}
 
 
+@pytest.mark.usefixtures("clock")
+def test_adb_wait_for_boot_outlives_a_slow_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = ScriptedRunner({"getprop": [(0, "1\n")], "mCurrentFocus": [(0, "mCurrentFocus=Window{launcher}")]})
+    run, blocked = runner.run, iter([True])
+
+    def slow(cmd: list[str], **options: Any) -> Completed:
+        if next(blocked, False):  # `adb wait-for-device` blocks as long as there is no device
+            raise CommandError("timed out after 30s")
+        return run(cmd, **options)
+
+    monkeypatch.setattr(runner, "run", slow)
+    Adb(runner, "emu").wait_for_boot(timeout=60)
+
+
 def test_adb_wait_for_boot_times_out_with_last_state(runner: FakeRunner, clock: FakeClock) -> None:
     runner.reply_when(lambda args: "getprop" in args, returncode=1, stderr="error: no devices/emulators found")
     with pytest.raises(

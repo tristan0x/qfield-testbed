@@ -74,6 +74,8 @@ class AndroidEmulatorBackend:
 
     def start(self) -> None:
         docker.ensure_network(self.runner, self.network)
+        # the image removes root from `/etc/passwd` when it starts, and needs it to start: never the same container twice
+        self.compose().remove_stopped()
         self.compose().up()
 
     def stop(self) -> None:

@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from qfield_testbed.errors import HealthTimeoutError
+from qfield_testbed.errors import CommandError, HealthTimeoutError
 from qfield_testbed.runtimes.shell import Completed, Runner
 
 log = logging.getLogger(__name__)
@@ -37,7 +37,11 @@ class Adb:
         deadline = time.monotonic() + timeout
         last = "no device"
         while time.monotonic() < deadline:
-            result = self.run("wait-for-device", "shell", "getprop", "sys.boot_completed", check=False, timeout=30)
+            try:
+                result = self.run("wait-for-device", "shell", "getprop", "sys.boot_completed", check=False, timeout=30)
+            except CommandError:  # 30 s without a device: `wait-for-device` blocks until there is one
+                last = "no device"
+                continue
             if result.returncode == 0 and result.stdout.strip() == "1":
                 focus = self.shell("dumpsys window | grep -i mCurrentFocus", check=False, timeout=30)
                 if focus and "null" not in focus:

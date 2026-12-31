@@ -155,6 +155,10 @@ class Compose:
     def stop(self) -> None:
         self.run("stop", check=False, timeout=600)
 
+    def remove_stopped(self) -> None:
+        """Remove the containers that do not run; their named volumes stay."""
+        self.run("rm", "-f", check=False, timeout=600)
+
     def down(self, *, volumes: bool) -> None:
         args = ["down", "--remove-orphans"]
         if volumes:

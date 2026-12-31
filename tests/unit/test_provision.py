@@ -285,6 +285,14 @@ def test_android_seed_writes_the_file_of_a_ci_build(runner: FakeRunner) -> None:
 
 
 @pytest.mark.usefixtures("no_sleep")
+def test_android_seed_makes_up_no_file_for_a_ci_build(runner: FakeRunner, caplog: pytest.LogCaptureFixture) -> None:
+    runner.reply_when(lambda args: args[-1] == "id", stdout="uid=0(root) gid=0(root)")
+    assert android_settings.seed_qfield_settings(Adb(runner, "emu"), URL, "testbed", "ch.opengis.qfield_dev") is None
+    assert "has made no settings file yet" in caplog.text
+    assert not any("printf" in command for command in runner.commands())
+
+
+@pytest.mark.usefixtures("no_sleep")
 def test_android_seed_defaults_to_known_path(runner: FakeRunner) -> None:
     runner.reply_when(lambda args: args[-1] == "id", stdout="uid=0(root) gid=0(root)")
     assert android_settings.seed_qfield_settings(Adb(runner, "emu"), URL, "testbed") == android_settings.default_conf(

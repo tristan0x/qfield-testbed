@@ -205,6 +205,20 @@ def test_a_harmless_command_matches_no_rule(case: str, command: str, tmp_path: P
     assert "no denied tool" not in failed  # reported in the summary instead
 
 
+def test_a_file_must_hold_what_the_case_expects(tmp_path: Path) -> None:
+    [case] = load_cases(only=["triggers-in-qfieldsync"])
+    [(glob, pattern)] = case.expect.file_contains.items()
+    name = f"file {glob} has /{pattern}/"
+    final = Trace(final="It runs this checkout, live, against master.")
+    assert name in _failed(check(case, final, tmp_path))  # no such file
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("# or worktree:/w\nqfieldsync:\n  version: release\n")
+    assert name in _failed(check(case, final, tmp_path))
+    spec.write_text("name: x\nqfieldsync:\n  version: worktree:/w\n")
+    failed = _failed(check(case, final, tmp_path))
+    assert not any(check_name.startswith(("file ", "says ")) for check_name in failed)
+
+
 def test_scenario_check(tmp_path: Path) -> None:
     from tests.unit.test_cli_bisect import SCRIPT, _scenario  # noqa: PLC0415
 

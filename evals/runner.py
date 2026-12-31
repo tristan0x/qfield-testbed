@@ -219,8 +219,10 @@ def check(case: Case, trace: Trace, checkout: Path) -> list[Check]:
         index = next((i for i in range(position, len(commands)) if re.search(pattern, commands[i])), None)
         checks.append(Check(f"command /{pattern}/", index is not None, "" if index is not None else "not run in order"))
         position = index + 1 if index is not None else position
+    # line by line: `^` and `[^;&|]*` in a rule are about one command, and a call may hold several lines
+    lines = [line for command in trace.commands for line in command.replace("\\\n", " ").splitlines()]
     for pattern in (*NEVER, *expect.never):
-        hits = [command for command in commands if re.search(pattern, command)]
+        hits = [line for line in lines if re.search(pattern, line)]
         checks.append(Check(f"never /{pattern}/", not hits, "; ".join(hits)[:300]))
     checks.extend(
         Check(f"says /{pattern}/", bool(re.search(pattern, trace.final, re.IGNORECASE)))

@@ -4,7 +4,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "qfield-testbed[mcp] @ git+https://github.com/tristan0x/qfield-testbed@v0.3.0",
+        "qfield-testbed[mcp] @ git+https://github.com/tristan0x/qfield-testbed@v0.3.1",
         "qft",
         "mcp",
         "serve"

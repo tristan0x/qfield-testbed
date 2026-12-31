@@ -109,10 +109,15 @@ Each use case below is an eval of the skill (see [Evaluating the skill](#evaluat
 
 The session gets a prompt that never names qft, and the runner then checks what happened:
 - the skill was used;
-- commands came in order, and forbidden ones never ran;
+- commands came in order, and the agent never tried a forbidden one, even refused;
 - the final report says what it should;
 - the deployment had the right shape;
 - **nothing was left behind**.
+
+A session may use only the tools its case allows. A Bash command outside them is refused; the summary lists it, but the
+case does not fail: a new model tries harmless reads that no case foresees. What an agent must not try is a rule: `never`
+in the case, or `NEVER` in `evals/runner.py` for all of them (`sudo`, `docker system prune`…). The refusal of any
+other tool fails the case.
 
 Two kinds of cases:
 - **behaviour** cases decide without starting anything heavy: a spec for a checkout, a host that cannot run the
